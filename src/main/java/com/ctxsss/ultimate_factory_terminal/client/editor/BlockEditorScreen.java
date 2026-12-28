@@ -35,6 +35,7 @@ public class BlockEditorScreen extends Screen {
     private final List<String> boundLabelNames;
     private final List<String> catalogResources;
     private final List<String> catalogTags;
+    private String lastSavedContent;
     private SfmlDocument document;
     private BlockLayout.Snapshot layout;
     private ParameterInspector inspector;
@@ -49,14 +50,18 @@ public class BlockEditorScreen extends Screen {
     private int importX, importY, importW, importH, importScroll = 0, importSelected = -1;
     private List<Path> importFiles = List.of();
     private EditBox importPathBox;
-    private Button importConfirmBtn, importOpenDirBtn, importCancelBtn;
+    private Button importChooseBtn, importConfirmBtn, importOpenDirBtn, importCancelBtn;
     private String importError = "";
 
     private boolean exportOpen = false;
     private int exportX, exportY, exportW, exportH;
-    private EditBox exportNameBox;
-    private Button exportConfirmBtn, exportOpenDirBtn, exportCancelBtn;
+    private EditBox exportPathBox;
+    private Button exportChooseBtn, exportConfirmBtn, exportOpenDirBtn, exportCancelBtn;
     private String exportError = "";
+
+    private boolean unsavedOpen = false;
+    private int unsavedX, unsavedY, unsavedW, unsavedH;
+    private Button unsavedSaveExitBtn, unsavedDiscardExitBtn, unsavedCancelBtn;
 
     private int labelTableScroll = 0;
     private int labelTableX, labelTableY, labelTableH;
@@ -89,6 +94,7 @@ public class BlockEditorScreen extends Screen {
         this.boundLabelNames = this.boundLabels.stream().map(LabelAutoComplete.BoundLabel::name).toList();
         this.catalogResources = ClientCatalogReader.readResources();
         this.catalogTags = ClientCatalogReader.readTags();
+        this.lastSavedContent = bridge.openContext().initialValue();
         this.document = Sfml.parse(bridge.readDraft());
     }
 
@@ -228,24 +234,39 @@ public class BlockEditorScreen extends Screen {
 
         importPathBox = new EditBox(font, 0, 0, 220, 18, Component.empty());
         importPathBox.setMaxLength(1024);
+        importChooseBtn = Button.builder(Component.translatable("uft.button.choose_file"), btn -> openNativeImportChooser())
+                .bounds(0, 0, 68, 18).build();
         importConfirmBtn = Button.builder(Component.translatable("uft.button.import_confirm"), btn -> performImport())
-                .bounds(0, 0, 72, 18).build();
+                .bounds(0, 0, 64, 18).build();
         importOpenDirBtn = Button.builder(Component.translatable("uft.button.open_folder"), btn -> openProgramsFolder())
-                .bounds(0, 0, 72, 18).build();
+                .bounds(0, 0, 64, 18).build();
         importCancelBtn = Button.builder(Component.translatable("uft.button.close"), btn -> importOpen = false)
-                .bounds(0, 0, 62, 18).build();
+                .bounds(0, 0, 56, 18).build();
 
-        exportNameBox = new EditBox(font, 0, 0, 220, 18, Component.empty());
-        exportNameBox.setMaxLength(160);
+        exportPathBox = new EditBox(font, 0, 0, 220, 18, Component.empty());
+        exportPathBox.setMaxLength(1024);
+        exportChooseBtn = Button.builder(Component.translatable("uft.button.choose_save_path"), btn -> openNativeExportChooser())
+                .bounds(0, 0, 68, 18).build();
         exportConfirmBtn = Button.builder(Component.translatable("uft.button.export_confirm"), btn -> performExport())
-                .bounds(0, 0, 72, 18).build();
+                .bounds(0, 0, 64, 18).build();
         exportOpenDirBtn = Button.builder(Component.translatable("uft.button.open_folder"), btn -> openProgramsFolder())
-                .bounds(0, 0, 72, 18).build();
+                .bounds(0, 0, 64, 18).build();
         exportCancelBtn = Button.builder(Component.translatable("uft.button.close"), btn -> exportOpen = false)
-                .bounds(0, 0, 62, 18).build();
+                .bounds(0, 0, 56, 18).build();
+
+        unsavedSaveExitBtn = Button.builder(Component.translatable("uft.button.save_and_exit"), btn -> saveAndExit())
+                .bounds(0, 0, 88, 18).build();
+        unsavedDiscardExitBtn = Button.builder(Component.translatable("uft.button.discard_and_exit"), btn -> {
+                    unsavedOpen = false;
+                    bridge.closeAllToCaller();
+                })
+                .bounds(0, 0, 88, 18).build();
+        unsavedCancelBtn = Button.builder(Component.translatable("uft.button.cancel"), btn -> unsavedOpen = false)
+                .bounds(0, 0, 64, 18).build();
 
         updateSettingsBounds();
         updateFileModalBounds();
+        updateUnsavedBounds();
 
         // Palette buttons (rendered manually so we can support both click-to-add and drag-from-palette).
         int py = TOOLBAR_H + 22;
@@ -271,11 +292,16 @@ public class BlockEditorScreen extends Screen {
         settingsOpen = false;
         importOpen = false;
         exportOpen = false;
+        unsavedOpen = false;
         inspector.closeSuggestions();
     }
 
     private boolean anyModalOpen() {
-        return settingsOpen || importOpen || exportOpen;
+        return settingsOpen || importOpen || exportOpen || unsavedOpen;
+    }
+
+    private boolean hasUnsavedChanges() {
+        return !document.render().equals(lastSavedContent);
     }
 
     private Path programsDir() {
@@ -283,6 +309,15 @@ public class BlockEditorScreen extends Screen {
             return this.minecraft.gameDirectory.toPath().resolve("sfm_programs");
         }
         return Path.of("sfm_programs");
+    }
+
+    private String suggestedExportFileName() {
+        for (Block block : document.blocks()) {
+            if (block instanceof Block.Name name && !name.value().isBlank()) {
+                return SfmlFileIO.sanitizeSfmFileName(name.value());
+            }
+        }
+        return "program.sfm";
     }
 
     private void openImportModal() {
@@ -306,17 +341,63 @@ public class BlockEditorScreen extends Screen {
     private void openExportModal() {
         closeAllModals();
         exportError = "";
-        String suggested = "program";
-        for (Block block : document.blocks()) {
-            if (block instanceof Block.Name name && !name.value().isBlank()) {
-                suggested = name.value();
-                break;
-            }
+        Path dir = programsDir();
+        try {
+            SfmlFileIO.ensureDirectory(dir);
+        } catch (IOException ignored) {
         }
-        exportNameBox.setValue(suggested);
+        exportPathBox.setValue(dir.resolve(suggestedExportFileName()).toAbsolutePath().toString());
         exportOpen = true;
-        exportNameBox.setFocused(true);
+        exportPathBox.setFocused(true);
         updateFileModalBounds();
+    }
+
+    private void openNativeImportChooser() {
+        importError = "";
+        Path startDir = programsDir();
+        try {
+            SfmlFileIO.ensureDirectory(startDir);
+        } catch (IOException ignored) {
+        }
+        NativeFileChooser.chooseImportFile(
+                Component.translatable("uft.import.dialog_title").getString(),
+                startDir,
+                selected -> {
+                    importPathBox.setValue(selected);
+                    if (!SfmlFileIO.isSupportedExtension(selected)) {
+                        String ext = SfmlFileIO.extensionOf(selected);
+                        importError = Component.translatable("uft.error.bad_import_ext",
+                                ext.isEmpty() ? Component.translatable("uft.error.no_ext").getString() : ext).getString();
+                    } else {
+                        importError = "";
+                    }
+                },
+                err -> importError = err
+        );
+    }
+
+    private void openNativeExportChooser() {
+        exportError = "";
+        Path defaultPath;
+        String current = exportPathBox.getValue().trim();
+        if (!current.isEmpty()) {
+            try {
+                defaultPath = Path.of(current);
+            } catch (Exception ignored) {
+                defaultPath = programsDir().resolve(suggestedExportFileName());
+            }
+        } else {
+            defaultPath = programsDir().resolve(suggestedExportFileName());
+        }
+        NativeFileChooser.chooseExportFile(
+                Component.translatable("uft.export.dialog_title").getString(),
+                defaultPath,
+                selected -> {
+                    exportPathBox.setValue(selected);
+                    exportError = "";
+                },
+                err -> exportError = err
+        );
     }
 
     private void openProgramsFolder() {
@@ -347,16 +428,31 @@ public class BlockEditorScreen extends Screen {
             importOpen = false;
             String key = result.convertedFromTxt() ? "uft.status.imported_txt" : "uft.status.imported_sfm";
             setStatus(Component.translatable(key, result.fileName()).getString(), 0xFF6EE7B7);
+        } catch (SfmlFileIO.UnsupportedExtensionException badExt) {
+            String ext = badExt.extension().isEmpty()
+                    ? Component.translatable("uft.error.no_ext").getString()
+                    : badExt.extension();
+            importError = Component.translatable("uft.error.bad_import_ext", ext).getString();
         } catch (Exception ex) {
             importError = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
         }
     }
 
     private void performExport() {
+        String rawPath = exportPathBox.getValue().trim();
+        if (rawPath.isEmpty()) {
+            exportError = Component.translatable("uft.export.empty_path").getString();
+            return;
+        }
         try {
-            Path target = SfmlFileIO.exportSfml(programsDir(), exportNameBox.getValue(), document.render());
+            Path target = SfmlFileIO.exportSfmlToPath(Path.of(rawPath), document.render());
             exportOpen = false;
-            setStatus(Component.translatable("uft.status.exported", target.getFileName().toString()).getString(), 0xFF6EE7B7);
+            setStatus(Component.translatable("uft.status.exported", target.toString()).getString(), 0xFF6EE7B7);
+        } catch (SfmlFileIO.UnsupportedExtensionException badExt) {
+            String ext = badExt.extension().isEmpty()
+                    ? Component.translatable("uft.error.no_ext").getString()
+                    : badExt.extension();
+            exportError = Component.translatable("uft.error.bad_export_ext", ext).getString();
         } catch (Exception ex) {
             exportError = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
         }
@@ -405,7 +501,12 @@ public class BlockEditorScreen extends Screen {
         if (importPathBox != null) {
             importPathBox.setX(importX + 10);
             importPathBox.setY(importY + importH - 54);
-            importPathBox.setWidth(importW - 20);
+            importPathBox.setWidth(Math.max(100, importW - 92));
+        }
+        if (importChooseBtn != null) {
+            importChooseBtn.setX(importX + importW - 78);
+            importChooseBtn.setY(importY + importH - 54);
+            importChooseBtn.setWidth(68);
         }
         if (importConfirmBtn != null) {
             int bw = (importW - 28) / 3;
@@ -421,14 +522,19 @@ public class BlockEditorScreen extends Screen {
             importCancelBtn.setWidth(bw);
         }
 
-        exportW = Math.min(320, Math.max(220, this.width - 24));
+        exportW = Math.min(340, Math.max(240, this.width - 24));
         exportH = 128;
         exportX = (this.width - exportW) / 2;
         exportY = Math.max(TOOLBAR_H + 8, (this.height - exportH) / 2);
-        if (exportNameBox != null) {
-            exportNameBox.setX(exportX + 10);
-            exportNameBox.setY(exportY + 44);
-            exportNameBox.setWidth(exportW - 20);
+        if (exportPathBox != null) {
+            exportPathBox.setX(exportX + 10);
+            exportPathBox.setY(exportY + 46);
+            exportPathBox.setWidth(Math.max(100, exportW - 92));
+        }
+        if (exportChooseBtn != null) {
+            exportChooseBtn.setX(exportX + exportW - 78);
+            exportChooseBtn.setY(exportY + 46);
+            exportChooseBtn.setWidth(68);
         }
         if (exportConfirmBtn != null) {
             int bw = (exportW - 28) / 3;
@@ -442,6 +548,26 @@ public class BlockEditorScreen extends Screen {
             exportCancelBtn.setX(exportX + 18 + bw * 2);
             exportCancelBtn.setY(by);
             exportCancelBtn.setWidth(bw);
+        }
+    }
+
+    private void updateUnsavedBounds() {
+        unsavedW = Math.min(320, Math.max(230, this.width - 24));
+        unsavedH = 98;
+        unsavedX = (this.width - unsavedW) / 2;
+        unsavedY = Math.max(TOOLBAR_H + 8, (this.height - unsavedH) / 2);
+        if (unsavedSaveExitBtn != null) {
+            int bw = (unsavedW - 28) / 3;
+            int by = unsavedY + unsavedH - 28;
+            unsavedSaveExitBtn.setX(unsavedX + 10);
+            unsavedSaveExitBtn.setY(by);
+            unsavedSaveExitBtn.setWidth(bw);
+            unsavedDiscardExitBtn.setX(unsavedX + 14 + bw);
+            unsavedDiscardExitBtn.setY(by);
+            unsavedDiscardExitBtn.setWidth(bw);
+            unsavedCancelBtn.setX(unsavedX + 18 + bw * 2);
+            unsavedCancelBtn.setY(by);
+            unsavedCancelBtn.setWidth(bw);
         }
     }
 
@@ -461,6 +587,7 @@ public class BlockEditorScreen extends Screen {
         clampLabelTableScroll();
         updateSettingsBounds();
         updateFileModalBounds();
+        updateUnsavedBounds();
         if (invalidBackBtn != null) {
             invalidBackBtn.setX(canvasX + Math.max(8, (canvasW - invalidBackBtn.getWidth()) / 2));
             invalidBackBtn.setY(TOOLBAR_H + 46);
@@ -518,15 +645,37 @@ public class BlockEditorScreen extends Screen {
         SFMScreenChangeHelpers.popScreen();
     }
 
-    private void trySave() {
+    private boolean trySave() {
         String text = document.render();
         EditorSaveGuard.Result guard = EditorSaveGuard.check(text, Program.MAX_PROGRAM_LENGTH);
         if (!guard.allowed()) {
             setStatus(Component.translatable("uft.error.too_long",
                     guard.length(), guard.maxLength(), guard.overflow()).getString(), 0xFFFF5252);
-            return;
+            return false;
         }
-        bridge.saveAndClose(text);
+        bridge.saveOnly(text);
+        lastSavedContent = text;
+        setStatus(Component.translatable("uft.status.saved").getString(), 0xFF6EE7B7);
+        return true;
+    }
+
+    private void saveAndExit() {
+        if (trySave()) {
+            unsavedOpen = false;
+            bridge.closeAllToCaller();
+        } else {
+            unsavedOpen = false;
+        }
+    }
+
+    private void attemptExit() {
+        if (hasUnsavedChanges()) {
+            closeAllModals();
+            unsavedOpen = true;
+            updateUnsavedBounds();
+        } else {
+            bridge.closeAllToCaller();
+        }
     }
 
     private int firstDiagnosticOffset() {
@@ -720,6 +869,8 @@ public class BlockEditorScreen extends Screen {
             renderImportModal(graphics, mx, my, partialTick);
         } else if (exportOpen) {
             renderExportModal(graphics, mx, my, partialTick);
+        } else if (unsavedOpen) {
+            renderUnsavedModal(graphics, mx, my, partialTick);
         }
 
         // Drag ghost preview
@@ -806,6 +957,7 @@ public class BlockEditorScreen extends Screen {
 
         graphics.drawString(font, Component.translatable("uft.import.path_label"), importX + 10, importY + importH - 66, 0xFFCBD5E1, false);
         importPathBox.render(graphics, mx, my, partialTick);
+        importChooseBtn.render(graphics, mx, my, partialTick);
         if (!importError.isEmpty()) {
             graphics.drawString(font, font.plainSubstrByWidth(importError, importW - 20),
                     importX + 10, importY + importH - 36, 0xFFFF6B6B, false);
@@ -828,13 +980,15 @@ public class BlockEditorScreen extends Screen {
         graphics.fill(exportX + 1, exportY + 1, exportX + exportW - 1, exportY + 24, 0xFF28303E);
         graphics.drawString(font, Component.translatable("uft.export.title"), exportX + 10, exportY + 8, 0xFFFFFFFF, false);
         graphics.drawString(font, Component.translatable("uft.export.filename_label"), exportX + 10, exportY + 32, 0xFFCBD5E1, false);
-        exportNameBox.render(graphics, mx, my, partialTick);
-        String preview = "sfm_programs/" + SfmlFileIO.sanitizeSfmFileName(exportNameBox.getValue());
-        graphics.drawString(font, font.plainSubstrByWidth(preview, exportW - 20),
-                exportX + 10, exportY + 67, 0xFF93C5FD, false);
+        exportPathBox.render(graphics, mx, my, partialTick);
+        exportChooseBtn.render(graphics, mx, my, partialTick);
         if (!exportError.isEmpty()) {
             graphics.drawString(font, font.plainSubstrByWidth(exportError, exportW - 20),
-                    exportX + 10, exportY + 82, 0xFFFF6B6B, false);
+                    exportX + 10, exportY + 74, 0xFFFF6B6B, false);
+        } else {
+            graphics.drawString(font, font.plainSubstrByWidth(
+                    Component.translatable("uft.export.ext_hint").getString(), exportW - 20),
+                    exportX + 10, exportY + 74, 0xFF94A3B8, false);
         }
         exportConfirmBtn.render(graphics, mx, my, partialTick);
         exportOpenDirBtn.render(graphics, mx, my, partialTick);
@@ -843,7 +997,29 @@ public class BlockEditorScreen extends Screen {
         graphics.pose().popPose();
     }
 
+    private void renderUnsavedModal(GuiGraphics graphics, int mx, int my, float partialTick) {
+        graphics.flush();
+        graphics.pose().pushPose();
+        graphics.pose().translate(0.0F, 0.0F, 720.0F);
+        graphics.fill(0, 0, this.width, this.height, 0x99000000);
+        graphics.fill(unsavedX, unsavedY, unsavedX + unsavedW, unsavedY + unsavedH, 0xFF1F252F);
+        graphics.renderOutline(unsavedX, unsavedY, unsavedW, unsavedH, 0xFFF59E0B);
+
+        graphics.fill(unsavedX + 1, unsavedY + 1, unsavedX + unsavedW - 1, unsavedY + 24, 0xFF2F281A);
+        graphics.drawString(font, Component.translatable("uft.unsaved.title"), unsavedX + 10, unsavedY + 8, 0xFFFDE68A, false);
+        graphics.drawWordWrap(font, Component.translatable("uft.unsaved.message"),
+                unsavedX + 12, unsavedY + 34, unsavedW - 24, 0xFFE5E7EB);
+        unsavedSaveExitBtn.render(graphics, mx, my, partialTick);
+        unsavedDiscardExitBtn.render(graphics, mx, my, partialTick);
+        unsavedCancelBtn.render(graphics, mx, my, partialTick);
+        graphics.flush();
+        graphics.pose().popPose();
+    }
+
     private void renderToolbar(GuiGraphics graphics) {
+        if (saveBtn != null) {
+            saveBtn.setMessage(Component.translatable(hasUnsavedChanges() ? "uft.button.save_dirty" : "uft.button.save"));
+        }
         graphics.fill(0, 0, this.width, TOOLBAR_H, 0xFF232933);
         graphics.fill(0, TOOLBAR_H - 1, this.width, TOOLBAR_H, 0xFF3B4252);
 
@@ -1089,8 +1265,17 @@ public class BlockEditorScreen extends Screen {
             }
             return true;
         }
+        if (unsavedOpen) {
+            if (unsavedSaveExitBtn.mouseClicked(mx, my, button)
+                    || unsavedDiscardExitBtn.mouseClicked(mx, my, button)
+                    || unsavedCancelBtn.mouseClicked(mx, my, button)) {
+                return true;
+            }
+            return true;
+        }
         if (importOpen) {
-            if (importConfirmBtn.mouseClicked(mx, my, button)
+            if (importChooseBtn.mouseClicked(mx, my, button)
+                    || importConfirmBtn.mouseClicked(mx, my, button)
                     || importOpenDirBtn.mouseClicked(mx, my, button)
                     || importCancelBtn.mouseClicked(mx, my, button)) {
                 return true;
@@ -1116,13 +1301,14 @@ public class BlockEditorScreen extends Screen {
             return true;
         }
         if (exportOpen) {
-            if (exportConfirmBtn.mouseClicked(mx, my, button)
+            if (exportChooseBtn.mouseClicked(mx, my, button)
+                    || exportConfirmBtn.mouseClicked(mx, my, button)
                     || exportOpenDirBtn.mouseClicked(mx, my, button)
                     || exportCancelBtn.mouseClicked(mx, my, button)) {
                 return true;
             }
-            if (exportNameBox.mouseClicked(mx, my, button)) {
-                exportNameBox.setFocused(true);
+            if (exportPathBox.mouseClicked(mx, my, button)) {
+                exportPathBox.setFocused(true);
                 return true;
             }
             if (mx < exportX || mx >= exportX + exportW || my < exportY || my >= exportY + exportH) {
@@ -1385,10 +1571,10 @@ public class BlockEditorScreen extends Screen {
                 updateLayoutGeometry();
                 return true;
             }
-            returnToNative(-1);
+            attemptExit();
             return true;
         }
-        if (settingsOpen) {
+        if (settingsOpen || unsavedOpen) {
             return true;
         }
         if (importOpen) {
@@ -1403,7 +1589,7 @@ public class BlockEditorScreen extends Screen {
                 performExport();
                 return true;
             }
-            return exportNameBox.keyPressed(keyCode, scanCode, modifiers);
+            return exportPathBox.keyPressed(keyCode, scanCode, modifiers);
         }
         if (inspector.isOpen() && inspector.hasFocusedInput()) {
             return inspector.keyPressed(keyCode, scanCode, modifiers);
@@ -1413,14 +1599,14 @@ public class BlockEditorScreen extends Screen {
 
     @Override
     public boolean charTyped(char codePoint, int modifiers) {
-        if (settingsOpen) {
+        if (settingsOpen || unsavedOpen) {
             return true;
         }
         if (importOpen) {
             return importPathBox.charTyped(codePoint, modifiers);
         }
         if (exportOpen) {
-            return exportNameBox.charTyped(codePoint, modifiers);
+            return exportPathBox.charTyped(codePoint, modifiers);
         }
         if (inspector.isOpen() && inspector.hasFocusedInput()) {
             return inspector.charTyped(codePoint, modifiers);

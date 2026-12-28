@@ -16,6 +16,20 @@ import java.util.stream.Stream;
 public final class SfmlFileIO {
     public record ImportResult(String content, boolean convertedFromTxt, String fileName) {}
 
+    /** Raised when a user selects or types a file with an unsupported extension. */
+    public static final class UnsupportedExtensionException extends IllegalArgumentException {
+        private final String extension;
+
+        public UnsupportedExtensionException(String extension) {
+            super("Unsupported file extension: " + (extension.isEmpty() ? "(none)" : extension));
+            this.extension = extension;
+        }
+
+        public String extension() {
+            return extension;
+        }
+    }
+
     private SfmlFileIO() {}
 
     public static Path ensureDirectory(Path dir) throws IOException {
@@ -36,36 +50,41 @@ public final class SfmlFileIO {
         }
     }
 
+    public static String extensionOf(String fileName) {
+        if (fileName == null) return "";
+        int dot = fileName.lastIndexOf('.');
+        int sep = Math.max(fileName.lastIndexOf('/'), fileName.lastIndexOf('\\'));
+        if (dot <= sep || dot == fileName.length() - 1) return "";
+        return fileName.substring(dot).toLowerCase(Locale.ROOT);
+    }
+
     public static boolean isSupportedExtension(String fileName) {
-        String lower = fileName.toLowerCase(Locale.ROOT);
-        return lower.endsWith(".sfm") || lower.endsWith(".sfml") || lower.endsWith(".txt");
+        String ext = extensionOf(fileName);
+        return ext.equals(".sfm") || ext.equals(".sfml") || ext.equals(".txt");
     }
 
     /**
      * Read a .sfm, .sfml, or .txt file as UTF-8.
-     * For .txt files, translates Windows/classic line endings to LF while preserving SFML text verbatim.
+     * Rejects unsupported extensions with UnsupportedExtensionException so UI shows a clear error.
      */
     public static ImportResult readForImport(Path file) throws IOException {
-        if (file == null || !Files.isRegularFile(file)) {
+        if (file == null) {
+            throw new IOException("No file path specified");
+        }
+        String name = file.getFileName() == null ? file.toString() : file.getFileName().toString();
+        if (!isSupportedExtension(name)) {
+            throw new UnsupportedExtensionException(extensionOf(name));
+        }
+        if (!Files.isRegularFile(file)) {
             throw new IOException("File does not exist: " + file);
         }
-        String name = file.getFileName().toString();
-        String lower = name.toLowerCase(Locale.ROOT);
-        if (!isSupportedExtension(lower)) {
-            throw new IllegalArgumentException("Only .sfm, .sfml and .txt files are supported");
-        }
         String raw = Files.readString(file, StandardCharsets.UTF_8);
-        boolean isTxt = lower.endsWith(".txt");
+        boolean isTxt = extensionOf(name).equals(".txt");
         String content = isTxt ? translateTxtToSfml(raw) : raw;
         return new ImportResult(content, isTxt, name);
     }
 
-    /**
-     * Convert a .txt file's contents into SFML format:
-     * - Strips UTF-8 BOM if present only? No, preserves BOM if valid; normalizes CRLF/CR to LF.
-     * - If the text already parses as valid SFML, returns it normalized cleanly.
-     * - Otherwise preserves non-empty text verbatim so the native editor can inspect/fix it without loss.
-     */
+    /** Convert a .txt file's contents into SFML format while preserving text verbatim. */
     public static String translateTxtToSfml(String raw) {
         if (raw == null || raw.isEmpty()) return "";
         String normalized = raw.replace("\r\n", "\n").replace('\r', '\n');
@@ -73,7 +92,6 @@ public final class SfmlFileIO {
         if (parsed.isSyntaxValid()) {
             return normalized;
         }
-        // Keep exact original draft if not yet valid SFML so nothing is lost.
         return normalized;
     }
 
@@ -90,11 +108,37 @@ public final class SfmlFileIO {
         return base + ".sfm";
     }
 
-    /** Export SFML text as a UTF-8 .sfm file without truncation. */
+    /** Export SFML text as a UTF-8 .sfm file inside the given directory. */
     public static Path exportSfml(Path dir, String suggestedName, String sfmlText) throws IOException {
         ensureDirectory(dir);
         String fileName = sanitizeSfmFileName(suggestedName);
         Path target = dir.resolve(fileName);
+        Files.writeString(target, sfmlText == null ? "" : sfmlText, StandardCharsets.UTF_8);
+        return target;
+    }
+
+    /**
+     * Export SFML text to a specific file path chosen by the user.
+     * Appends .sfm when no extension is given; rejects non-.sfm/.sfml extensions.
+     */
+    public static Path exportSfmlToPath(Path rawTarget, String sfmlText) throws IOException {
+        if (rawTarget == null) {
+            throw new IOException("No export path specified");
+        }
+        String name = rawTarget.getFileName() == null ? "" : rawTarget.getFileName().toString().trim();
+        if (name.isEmpty()) {
+            throw new IOException("Export filename cannot be empty");
+        }
+        String ext = extensionOf(name);
+        Path target = rawTarget;
+        if (ext.isEmpty()) {
+            target = rawTarget.resolveSibling(name + ".sfm");
+        } else if (!ext.equals(".sfm") && !ext.equals(".sfml")) {
+            throw new UnsupportedExtensionException(ext);
+        }
+        if (target.getParent() != null) {
+            Files.createDirectories(target.getParent());
+        }
         Files.writeString(target, sfmlText == null ? "" : sfmlText, StandardCharsets.UTF_8);
         return target;
     }

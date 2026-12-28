@@ -9,8 +9,11 @@ public interface NativeEditorBridge {
     /** Write draft back to the native editor only if modified. focusOffset >= 0 hints a diagnostic position. */
     void writeDraft(String draft, int focusOffset);
 
-    /** Close the graphical layer and trigger SFM's original save-and-close flow. */
-    void saveAndClose(String draft);
+    /** Save draft through SFM's original saveWriter WITHOUT closing the graphical editor. */
+    void saveOnly(String draft);
+
+    /** Close both the graphical editor and the underlying native text editor, returning straight to caller. */
+    void closeAllToCaller();
 
     ProgramEditSource source();
 

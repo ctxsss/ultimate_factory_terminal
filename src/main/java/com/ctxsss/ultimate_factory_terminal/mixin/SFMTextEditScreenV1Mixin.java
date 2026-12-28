@@ -132,10 +132,15 @@ public abstract class SFMTextEditScreenV1Mixin extends Screen {
             }
 
             @Override
-            public void saveAndClose(String draft) {
+            public void saveOnly(String draft) {
                 writeDraft(draft, -1);
-                SFMScreenChangeHelpers.popScreen();
-                self.saveAndClose();
+                self.openContext().saveWriter().accept(draft);
+            }
+
+            @Override
+            public void closeAllToCaller() {
+                SFMScreenChangeHelpers.popScreen(); // pop BlockEditorScreen
+                SFMScreenChangeHelpers.popScreen(); // pop V1 directly to ManagerScreen / world
             }
 
             @Override

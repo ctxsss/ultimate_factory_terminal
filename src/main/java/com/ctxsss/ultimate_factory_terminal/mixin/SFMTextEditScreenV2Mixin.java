@@ -32,6 +32,9 @@ public abstract class SFMTextEditScreenV2Mixin extends Screen {
     @Shadow
     protected ISFMTextEditScreenOpenContext openContext;
 
+    @Shadow
+    private Screen previousScreen;
+
     @Unique
     private Button uft$graphicalButton;
 
@@ -134,10 +137,15 @@ public abstract class SFMTextEditScreenV2Mixin extends Screen {
             }
 
             @Override
-            public void saveAndClose(String draft) {
+            public void saveOnly(String draft) {
                 writeDraft(draft, -1);
-                SFMScreenChangeHelpers.popScreen();
-                openContext.onSaveAndClose(draft);
+                openContext.saveWriter().accept(draft);
+            }
+
+            @Override
+            public void closeAllToCaller() {
+                SFMScreenChangeHelpers.popScreen(); // pop BlockEditorScreen
+                SFMScreenChangeHelpers.setScreen(previousScreen); // close V2 directly to caller
             }
 
             @Override

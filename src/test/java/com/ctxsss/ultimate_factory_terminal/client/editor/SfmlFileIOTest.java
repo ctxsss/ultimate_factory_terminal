@@ -35,7 +35,22 @@ class SfmlFileIOTest {
 
         List<Path> files = SfmlFileIO.listImportableFiles(dir);
         assertEquals(List.of("a.sfm", "notes.txt"), files.stream().map(p -> p.getFileName().toString()).toList());
-        assertThrows(IllegalArgumentException.class, () -> SfmlFileIO.readForImport(dir.resolve("ignore.md")));
+        var bad = assertThrows(SfmlFileIO.UnsupportedExtensionException.class,
+                () -> SfmlFileIO.readForImport(dir.resolve("ignore.md")));
+        assertEquals(".md", bad.extension());
+    }
+
+    @Test
+    void exportToPathSupportsCustomPathsAndRejectsBadExtension(@TempDir Path dir) throws IOException {
+        Path nestedNoExt = dir.resolve("sub/my_prog");
+        Path written = SfmlFileIO.exportSfmlToPath(nestedNoExt, "NAME \"x\"\n");
+        assertEquals("my_prog.sfm", written.getFileName().toString());
+        assertEquals("NAME \"x\"\n", Files.readString(written, StandardCharsets.UTF_8));
+
+        var bad = assertThrows(SfmlFileIO.UnsupportedExtensionException.class,
+                () -> SfmlFileIO.exportSfmlToPath(dir.resolve("wrong.json"), "NAME \"x\""));
+        assertEquals(".json", bad.extension());
+        assertEquals("", SfmlFileIO.extensionOf("dir.with.dots/noext"));
     }
 
     @Test
