@@ -296,6 +296,43 @@ public final class SfmlDocument {
     }
 
     /**
+     * Duplicate an editable block (or standalone COMMENT) copies times right after itself,
+     * preserving its exact verbatim text including nested blocks and comments.
+     */
+    public SfmlDocument duplicate(Block target, int copies, int maxLength) {
+        requireValidEditableDocument();
+        Objects.requireNonNull(target);
+        if (!spans.containsKey(target))
+            throw new IllegalArgumentException("Block does not belong to this snapshot");
+        if (target instanceof Name)
+            throw new IllegalArgumentException("NAME block cannot be duplicated");
+        if (target instanceof RawCodeBlock raw && raw.reason() != RawCodeBlock.Reason.COMMENT)
+            throw new IllegalArgumentException("Only editable blocks and comments can be duplicated");
+        if (copies < 1 || copies > 100)
+            throw new IllegalArgumentException("Copy count must be between 1 and 100");
+
+        Span targetSpan = span(target);
+        String verbatim = source.substring(targetSpan.start(), targetSpan.end());
+        String eol = dominantLineEnding();
+        String indent = indentationOf(targetSpan.start());
+
+        StringBuilder insertPayload = new StringBuilder();
+        for (int i = 0; i < copies; i++) {
+            insertPayload.append(eol).append(indent).append(verbatim);
+        }
+        int insertPos = targetSpan.end();
+        String edited = applyEdits(List.of(new TextEdit(insertPos, insertPos, insertPayload.toString())));
+        if (edited.length() > maxLength) {
+            throw new IllegalArgumentException("Duplicated program too long: " + edited.length() + "/" + maxLength);
+        }
+        SfmlDocument parsed = Sfml.parse(edited);
+        if (!parsed.isSyntaxValid()) {
+            throw new IllegalArgumentException("Duplication produced invalid SFML: " + parsed.diagnostics());
+        }
+        return parsed;
+    }
+
+    /**
      * Expand a trigger into staggered SFM-legal "EVERY 20 + k TICKS DO" triggers so a vanilla
      * SFM 4.34.0 server (default min interval 20 ticks) executes the body every stepTicks.
      * Preserves the inner body text verbatim and rejects expansion if it would exceed maxLength.

@@ -1,5 +1,6 @@
 package com.ctxsss.ultimate_factory_terminal.client.editor;
 
+import com.ctxsss.ultimate_factory_terminal.config.UftServerConfig;
 import com.ctxsss.ultimate_factory_terminal.sfml.Block;
 import com.ctxsss.ultimate_factory_terminal.sfml.RawCodeBlock;
 import com.ctxsss.ultimate_factory_terminal.sfml.SfmlDocument;
@@ -129,8 +130,7 @@ public final class ParameterInspector {
     private final Consumer<Block> onApply;
     private final Consumer<String> onApplyComment;
     private final Consumer<RawCodeBlock> onDeleteComment;
-    private final BiConsumer<Block.Trigger, Integer> onOverclock;
-    private final Consumer<Block.Trigger> onCollapseOverclock;
+    private final BiConsumer<Block, Integer> onDuplicate;
     private final Consumer<Block.Conditional> onToggleElse;
     private final Runnable onReturnToNative;
 
@@ -153,6 +153,7 @@ public final class ParameterInspector {
     private boolean triggerPulse;
     private EditBox intervalBox;
     private EditBox offsetBox;
+    private EditBox duplicateCountBox;
     private Block.Unit triggerUnit = Block.Unit.TICKS;
 
     private Block.Direction transferDirection = Block.Direction.INPUT;
@@ -193,16 +194,14 @@ public final class ParameterInspector {
 
     public ParameterInspector(Font font, Runnable onClose, Consumer<Block> onApply,
                               Consumer<String> onApplyComment, Consumer<RawCodeBlock> onDeleteComment,
-                              BiConsumer<Block.Trigger, Integer> onOverclock,
-                              Consumer<Block.Trigger> onCollapseOverclock,
+                              BiConsumer<Block, Integer> onDuplicate,
                               Consumer<Block.Conditional> onToggleElse, Runnable onReturnToNative) {
         this.font = font;
         this.onClose = onClose;
         this.onApply = onApply;
         this.onApplyComment = onApplyComment;
         this.onDeleteComment = onDeleteComment;
-        this.onOverclock = onOverclock;
-        this.onCollapseOverclock = onCollapseOverclock;
+        this.onDuplicate = onDuplicate;
         this.onToggleElse = onToggleElse;
         this.onReturnToNative = onReturnToNative;
     }
@@ -355,6 +354,7 @@ public final class ParameterInspector {
         eachSide = false;
         rotation = Block.Rotation.NONE;
         labelsBox = null;
+        duplicateCountBox = makeBox(font, 4, "1");
         switch (block) {
             case Block.Name name -> nameBox = makeBox(font, 512, name.value());
             case Block.Trigger trigger -> {
@@ -597,35 +597,18 @@ public final class ParameterInspector {
                         rebuildWidgets(false);
                     }).bounds(0, 0, innerW, FIELD_H).build();
                     cursorY = addLabeledField("uft.field.trigger.unit", unitBtn, cursorY, innerW);
+
+                    // Hint showing active server-controlled minimum tick interval.
+                    int activeMin = UftServerConfig.effectiveMinInterval(20);
+                    String hintKey = activeMin < 20 ? "uft.hint.high_freq_enabled" : "uft.hint.high_freq_disabled";
+                    Button infoBtn = Button.builder(Component.translatable(hintKey, activeMin), b -> {})
+                            .bounds(0, 0, innerW, 16).build();
+                    infoBtn.active = false;
+                    cursorY = addRow(null, infoBtn, cursorY, 16, true, 0);
                 }
 
-                // Pure-SFM overclock mode: staggered EVERY 20 + k TICKS DO (no server changes needed!)
                 cursorY += 4;
-                int[] steps = {1, 2, 4, 5, 10};
-                int cols = 3;
-                int gap = 2;
-                int chipW = Math.max(42, (innerW - gap * (cols - 1)) / cols);
-                cursorY += font.lineHeight + 2;
-                for (int i = 0; i < steps.length; i++) {
-                    final int step = steps[i];
-                    int col = i % cols;
-                    int row = i / cols;
-                    String label = step + "t(" + (20 / step) + "×)";
-                    Button btn = Button.builder(Component.literal(label), b -> onOverclock.accept(trigger, step))
-                            .bounds(0, 0, chipW, 16).build();
-                    rows.add(new FieldRow(i == 0 ? Component.translatable("uft.field.overclock").getString() : null,
-                            btn, cursorY + row * 18, 16, false, col * (chipW + gap)));
-                }
-                cursorY += ((steps.length + cols - 1) / cols) * 18 + ROW_GAP;
-
-                int groupCount = document == null ? 0 : document.countStaggeredGroup(trigger);
-                if (groupCount > 1) {
-                    Button collapseBtn = Button.builder(
-                            Component.translatable("uft.button.overclock_collapse", groupCount),
-                            b -> onCollapseOverclock.accept(trigger))
-                            .bounds(0, 0, innerW, 17).build();
-                    cursorY = addRow(null, collapseBtn, cursorY, 17, true, 0);
-                }
+                cursorY = addDuplicateSection(trigger, cursorY, innerW);
             }
             case Block.Transfer ignored -> {
                 Button dirBtn = Button.builder(Component.literal(transferDirection.name()), btn -> {
@@ -656,6 +639,8 @@ public final class ParameterInspector {
                 cursorY = addLabeledField("uft.field.except", exceptBox, cursorY, innerW);
                 cursorY += 4;
                 cursorY = addAccessFields(cursorY, innerW);
+                cursorY += 4;
+                cursorY = addDuplicateSection(ignored, cursorY, innerW);
             }
             case Block.Conditional cond -> {
                 cursorY = addAccessFields(cursorY, innerW);
@@ -691,8 +676,14 @@ public final class ParameterInspector {
                 cursorY = addRow(hasElse && !canRemoveElse
                         ? Component.translatable("uft.hint.else_locked").getString() : null,
                         elseBtn, cursorY, FIELD_H, true, 0);
+                cursorY += 4;
+                cursorY = addDuplicateSection(cond, cursorY, innerW);
             }
-            case Block.Forget ignored -> cursorY = addLabeledField("uft.field.forget_labels", labelsBox, cursorY, innerW);
+            case Block.Forget ignored -> {
+                cursorY = addLabeledField("uft.field.forget_labels", labelsBox, cursorY, innerW);
+                cursorY += 4;
+                cursorY = addDuplicateSection(ignored, cursorY, innerW);
+            }
             case RawCodeBlock raw -> {
                 if (raw.reason() == RawCodeBlock.Reason.COMMENT && commentBox != null) {
                     cursorY = addLabeledField("uft.field.comment", commentBox, cursorY, innerW);
@@ -709,6 +700,36 @@ public final class ParameterInspector {
         contentHeight = cursorY + PAD;
         clampScroll();
         positionRows();
+    }
+
+    /** Duplicate block controls (quick presets + custom count) to scale concurrency cleanly. */
+    private int addDuplicateSection(Block block, int cursorY, int innerW) {
+        int[] presets = {1, 2, 4, 5, 10};
+        int gap = 2;
+        int chipW = Math.max(28, (innerW - gap * (presets.length - 1)) / presets.length);
+        cursorY += font.lineHeight + 2;
+        for (int i = 0; i < presets.length; i++) {
+            final int count = presets[i];
+            Button btn = Button.builder(Component.literal("×" + count), b -> onDuplicate.accept(block, count))
+                    .bounds(0, 0, chipW, 16).build();
+            rows.add(new FieldRow(i == 0 ? Component.translatable("uft.field.duplicate").getString() : null,
+                    btn, cursorY, 16, false, i * (chipW + gap)));
+        }
+        cursorY += 16 + ROW_GAP;
+
+        int half = (innerW - 4) / 2;
+        duplicateCountBox.setWidth(half);
+        Button customBtn = Button.builder(Component.translatable("uft.button.duplicate_apply"), b -> {
+            try {
+                int count = BlockFormCodec.parseNonNegativeInt(duplicateCountBox.getValue(), "copies");
+                onDuplicate.accept(block, count);
+            } catch (IllegalArgumentException ex) {
+                errorMessage = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
+            }
+        }).bounds(0, 0, half, FIELD_H).build();
+        rows.add(new FieldRow(null, duplicateCountBox, cursorY, FIELD_H, false, 0));
+        rows.add(new FieldRow(null, customBtn, cursorY, FIELD_H, false, half + 4));
+        return cursorY + FIELD_H + ROW_GAP;
     }
 
     /** Renders a compact single-condition selector instead of expanding all conditions vertically. */
@@ -951,13 +972,15 @@ public final class ParameterInspector {
                 yield new Block.Name(value);
             }
             case Block.Trigger trigger -> {
-                Block.Event event = triggerPulse
-                        ? Block.Pulse.REDSTONE
-                        : new Block.Timer(
-                        BlockFormCodec.parseNonNegativeInt(intervalBox.getValue(), "interval"),
-                        triggerUnit,
-                        BlockFormCodec.parseNonNegativeInt(offsetBox.getValue(), "offset"));
-                yield new Block.Trigger(event, trigger.body());
+                if (triggerPulse) {
+                    yield new Block.Trigger(Block.Pulse.REDSTONE, trigger.body());
+                }
+                int interval = BlockFormCodec.parseNonNegativeInt(intervalBox.getValue(), "interval");
+                if (interval < 1) {
+                    throw new IllegalArgumentException("Timer interval must be >= 1");
+                }
+                int offset = BlockFormCodec.parseNonNegativeInt(offsetBox.getValue(), "offset");
+                yield new Block.Trigger(new Block.Timer(interval, triggerUnit, offset), trigger.body());
             }
             case Block.Transfer ignored -> {
                 List<Block.Limit> limits = new ArrayList<>();

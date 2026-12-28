@@ -271,4 +271,22 @@ class SfmlStructuralEditingTest {
         var global = Sfml.parse("EVERY 20 GLOBAL + 1 TICKS DO FORGET END");
         assertInstanceOf(RawCodeBlock.class, global.blocks().getFirst());
     }
+
+    @Test
+    void duplicateBlockPreservesNestedVerbatimAndGuardsLength() {
+        String source = "NAME \"dup\"\nEVERY 1 TICKS DO\n    -- keep\n    INPUT FROM a\n    OUTPUT TO b\nEND\n";
+        var doc = Sfml.parse(source);
+        var name = doc.blocks().get(0);
+        var trigger = (Trigger) doc.blocks().get(1);
+
+        var duped = doc.duplicate(trigger, 3, 32367);
+        assertTrue(duped.isSyntaxValid());
+        assertEquals(5, duped.blocks().size()); // NAME + 4 identical triggers
+        assertEquals(4, duped.blocks().stream().filter(Trigger.class::isInstance).count());
+        assertEquals(4, duped.render().split("-- keep", -1).length - 1);
+
+        assertThrows(IllegalArgumentException.class, () -> doc.duplicate(name, 1, 32367));
+        assertThrows(IllegalArgumentException.class, () -> doc.duplicate(trigger, 0, 32367));
+        assertThrows(IllegalArgumentException.class, () -> doc.duplicate(trigger, 10, 100));
+    }
 }

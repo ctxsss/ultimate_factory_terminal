@@ -116,8 +116,7 @@ public class BlockEditorScreen extends Screen {
                     this::applyParameterEdit,
                     this::applyCommentEdit,
                     this::deleteBlock,
-                    this::overclockTrigger,
-                    this::collapseOverclockTrigger,
+                    this::duplicateBlock,
                     this::toggleElseBranch,
                     () -> returnToNative(firstDiagnosticOffset())
             );
@@ -710,34 +709,16 @@ public class BlockEditorScreen extends Screen {
         }
     }
 
-    private void overclockTrigger(Block.Trigger trigger, int stepTicks) {
+    private void duplicateBlock(Block block, int copies) {
         try {
-            int startOffset = document.span(trigger).start();
-            SfmlDocument next = document.overclockTrigger(trigger, stepTicks, Program.MAX_PROGRAM_LENGTH);
+            SfmlDocument next = document.duplicate(block, copies, Program.MAX_PROGRAM_LENGTH);
             document = next;
-            Block updated = findNodeByStart(next, startOffset, Block.Trigger.class);
-            selectedBlock = updated;
             rebuildBlockLayout();
-            if (updated != null) inspector.refreshDocument(document, updated);
-            else inspector.close();
-            setStatus(Component.translatable("uft.status.overclocked", stepTicks, 20 / stepTicks).getString(), 0xFF6EE7B7);
+            setStatus(Component.translatable("uft.status.duplicated", copies).getString(), 0xFF6EE7B7);
         } catch (IllegalArgumentException ex) {
             inspector.setError(ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage());
-            setStatus(ex.getMessage() == null ? Component.translatable("uft.error.overclock_failed").getString() : ex.getMessage(),
+            setStatus(ex.getMessage() == null ? Component.translatable("uft.error.duplicate_failed").getString() : ex.getMessage(),
                     0xFFFF6B6B);
-        }
-    }
-
-    private void collapseOverclockTrigger(Block.Trigger trigger) {
-        try {
-            SfmlDocument next = document.collapseOverclockGroup(trigger);
-            document = next;
-            selectedBlock = null;
-            inspector.close();
-            rebuildBlockLayout();
-            setStatus(Component.translatable("uft.status.overclock_collapsed").getString(), 0xFF6EE7B7);
-        } catch (IllegalArgumentException ex) {
-            inspector.setError(ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage());
         }
     }
 
