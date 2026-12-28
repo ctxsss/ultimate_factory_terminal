@@ -1,111 +1,75 @@
 # Ultimate Factory Terminal
 
-为 **Super Factory Manager (SFM)** 打造的游戏内 **Scratch 式垂直积木图形化编辑器**，同时支持服务端可控的原生高频计时器与 `.sfm` / `.txt` 文件导入导出。
+**用积木编写 Super Factory Manager 程序，随时切回 SFML 源码。**
 
-| 项目 | 信息 |
+想让熔炉每秒收到一批矿石？在游戏里拖入一个定时触发器，接上输入和输出积木，选好箱子标签和熔炉朝向，就能让 SFM 执行这条生产线。已有的手写脚本也可以直接打开，边看积木边改代码。
+
+[下载 v1.0](https://github.com/ctxsss/ultimate_factory_terminal/releases/tag/v1.0) · [下载必需的 SFM 4.34.0](https://modrinth.com/mod/super-factory-manager/version/HWz24fIm) · [反馈问题](https://github.com/ctxsss/ultimate_factory_terminal/issues)
+
+## 安装
+
+| 组件 | v1.0 要求 |
 | --- | --- |
-| Minecraft | `1.21.1` |
-| 加载器 | `NeoForge 21.1.269` |
-| Java | `21` |
-| 前置依赖 | [Super Factory Manager 4.34.0](https://modrinth.com/mod/super-factory-manager/version/HWz24fIm)（需单独安装，本模组不内嵌 SFM） |
-| 运行端 | **双端模组**（客户端与服务端均需安装） |
-| 当前版本 | [`v1.0`](https://github.com/ctxsss/ultimate_factory_terminal/releases/tag/v1.0) |
-| 开源协议 | [MIT License](LICENSE) |
+| Minecraft Java 版 | 1.21.1 |
+| NeoForge | 21.1.269 或更高的 21.1.x 版本 |
+| Super Factory Manager | 4.34.0，需单独安装 |
+| Java | 21 |
 
----
+把 Ultimate Factory Terminal 和 SFM 的两个 JAR 放进游戏实例的 `mods` 文件夹。**联机时，服务器和每位玩家都要安装这两个模组。**
 
-## 主要功能
+## 第一条生产线
 
-- **Scratch 式垂直积木编辑器**
-  - 直接适配 SFM 原生 `V1` / `V2` 编辑器，仅在真实的**管理器**与**手持磁盘**入口启用（自动排除 TOML 配置、示例预览与世界列表等非程序界面）。
-  - 支持滚轮缩放、画布拖拽平移、自适应视图、积木拖拽排序/跨容器移动、嵌套 `THEN` / `ELSE` 分支，以及独立注释块的增删改。
-  - 完整覆盖现有 IR：`NAME`、定时与红石脉冲触发器、`INPUT` / `OUTPUT`、数量/`RETAIN`/`EACH`、资源过滤（物品、`fluid::`、`fe::`、`Tag`、`EXCEPT`）、标签、轮询、面、槽位、`IF ... HAS ...`、`FORGET`。
-- **SFML 文本唯一事实来源（无损编辑）**
-  - 保留未修改区间的大小写、缩进、BOM、混合换行以及注释与只读原文块（`RawCodeBlock`）顺序。
-  - 语法错误草稿只读锁定并给出行/列诊断，可一键跳回原生文本编辑器修正，绝不覆盖原草稿。
-  - 显式保存严格校验 `32367` 字符上限，超长直接拒绝并保留草稿，绝不静默截断。
-- **磁盘标签表与 VSCode 式自动补全**
-  - 可开关的「标签表」面板（**默认关闭**），只读展示当前磁盘已推送的标签及绑定方块数量；点击可直接填入或复制。
-  - 标签、物品、流体、能量（`fe::`）、Tag 输入框均支持置顶渲染的 VSCode 式自动补全（如输入物品首字母即可提示匹配项）。
-  - 补全开关可在编辑器「设置」菜单中调整（默认开启）。
-- **多条件选择器与代码块复制**
-  - `INPUT` / `OUTPUT` 含多个限制条件时，通过页签/翻页切换单条条件编辑（新增条件数量默认留空），告别长列表堆叠。
-  - 支持对计时器（含内部全部子积木与注释）、条件、传输、遗忘等代码块按 `×1` / `×2` / `×4` / `×5` / `×10` 或自定义份数一键复制，提升并发吞吐。
-- **文件导入导出**
-  - 内置系统原生文件选择器（支持任意路径与中文文件名）。
-  - 支持导入 `.sfm` / `.sfml` 或将 `.txt` 规整转译为 SFML 导入当前草稿（非法后缀会明确报错提示）。
-  - 支持将当前草稿原样导出为 `.sfm` 文件（默认目录 `<gameDir>/sfm_programs/`）。
-- **服务端可控原生高频计时器**
-  - 管理员可在服务端配置中决定是否开启低于 `20 tick` 的高频模式，并限定允许生效的最低 `tick` 数（最低 `1 tick`）。
-  - 开启后玩家可直接在计时器填入小于 `20` 的数值并由 SFM 原生执行；低于配置下限的数值将无法编译生效。
-- **清晰的保存 / 退出流程**
-  - 默认打开图形化编辑界面（可在设置中关闭改回默认文本编辑器）。
-  - 「保存」与「退出」分离：点击保存后停留在编辑器中继续编辑；点击「退出」或按 `Esc` 直接返回管理器或游戏画面（有未保存更改时会弹出保存提醒）。
+下面的例子每 20 游戏刻尝试从原料箱取出最多 8 个粗铁，送到熔炉顶部。先给熔炉备好燃料。
 
----
+1. 用 SFM 线缆把工厂管理器、箱子和熔炉连起来。用标签枪给箱子标记 `ores`，给熔炉标记 `furnace`，再把标签推送到程序磁盘。
+2. 从管理器打开程序，或手持磁盘打开编辑器。默认进入积木画布。如果看到源码，点击 **图形化编辑**。
+3. 添加 **定时触发器**，设为 20 ticks。在它里面依次放入 **INPUT** 和 **OUTPUT**。
+4. 输入积木选择 `ores`，资源填 `minecraft:raw_iron`，数量填 `8`。输出积木选择 `furnace`，面选 `TOP`。
+5. 点击 **保存**。若从手持磁盘开始编辑，把磁盘放回管理器即可运行。
 
-## 安装说明
+切回 **文本** 可以看到对应的 SFML。也可以把下面的程序粘贴到原生编辑器，再切回积木查看。
 
-1. 安装 Minecraft `1.21.1` 与 NeoForge `21.1.269`。
-2. 下载并安装对应版本的 **Super Factory Manager 4.34.0**。
-3. 从 [Releases](https://github.com/ctxsss/ultimate_factory_terminal/releases) 下载 `ultimate_factory_terminal-1.0.0.jar`，同时放入**客户端与服务端**的 `mods/` 目录。
+```sfml
+EVERY 20 TICKS DO
+    INPUT 8 minecraft:raw_iron FROM ores
+    OUTPUT TO furnace TOP SIDE
+END
+```
 
-> 注：自 `alpha1.5` / `v1.0` 起，由于包含服务端高频计时器配置与编译期校验，联机时服务端与客户端均需安装本模组。
+## 编辑技巧
 
----
-
-## 使用速览
-
-打开任意 SFM 管理器点击 **Edit**，或右键手持程序磁盘，即可进入图形化编辑界面（也可随时点击顶部「文本」切回原生代码编辑器）。
-
-| 操作 | 说明 |
+| 想做什么 | 在编辑器里怎么做 |
 | --- | --- |
-| 鼠标滚轮 | 在画布上缩放视图；在参数面板 / 标签表 / 补全框上独立滚动列表 |
-| 左键空白处 / 中键 / 右键拖拽 | 平移画布 |
-| 点击左侧积木库 / 拖拽到蓝线 | 添加新积木（支持空 `DO END`、`THEN END`、`ELSE END`） |
-| 拖拽现有积木 | 排序或跨容器移动 |
-| 点击积木 / `✎` 按钮 | 打开右侧参数面板编辑字段或复制代码块 |
-| `Ctrl+Space` | 在支持补全的输入框中手动展开全部候选项 |
-| `↑` / `↓` · `Tab` / `Enter` · `Esc` | 选择并接受自动补全，或关闭补全框 |
-| `Esc` | 依次关闭弹窗 → 补全框 → 参数面板 → 退出编辑器（未保存时弹窗提醒） |
+| 调整执行顺序 | 拖动积木重新排序，把语句放进触发器或 IF / ELSE 分支。滚轮缩放，点击 **适应** 找回整个程序。 |
+| 搬运流体或能量 | 在资源栏输入 `fluid::water` 或 `fe::`。用槽位、面、Tag 和 `EXCEPT` 限定传输范围。 |
+| 给多台机器分料 | 用 `EACH` 分别处理目标，或用 `ROUND ROBIN` 按标签或方块轮流分配。 |
+| 查找标签和资源 | 点击 **标签** 查看磁盘上的标签。输入时用 ↑ / ↓ 选择候选，按 Tab 或 Enter 补全。 |
+| 修改复杂表达式 | 画布会把暂不支持的语法保留为只读原文块。切回 **文本** 修改，再返回画布。 |
+| 默认使用源码 | 在 **设置** 中关闭「打开编辑时默认使用图形化界面」。自动补全也可以单独关闭。 |
 
----
+**切换视图不会自动保存。** 点击 **保存** 可写入程序并继续编辑。按 Esc 退出时，如果还有未保存的修改，编辑器会提示你选择。
 
-## 配置项
+## 备份和分享
 
-- **服务端管理员配置**（随存档保存，联机自动同步，不在游戏内设置菜单中显示）：  
-  `<world>/serverconfig/ultimate_factory_terminal-server.toml`
+- **导入** 支持 UTF-8 编码的 `.sfm`、`.sfml` 和包含 SFML 代码的 `.txt`。导入后先检查草稿，确认标签与当前工厂一致再保存。
+- **导出** 可把当前程序保存为 `.sfm` 或 `.sfml`。默认目录是游戏实例下的 `sfm_programs/`，也可以自行选择位置。省略扩展名时自动补上 `.sfm`。
 
-  ```toml
-  [high_frequency]
-      # 是否允许低于 SFM 默认 20 tick 的高频计时器
-      enableHighFrequencyMode = true
-      # 启用高频后允许生效的最低 tick 数（范围：1 ~ 20）
-      minTickInterval = 1
-  ```
+## 服务器设置
 
-- **客户端界面偏好**（仅保存在本地，不写入 SFML 脚本）：  
-  `config/ultimate_factory_terminal-client.properties`  
-  可在图形化编辑器顶部「设置」菜单中切换「自动补全」与「默认使用图形化界面」。
+v1.0 默认开启高频定时，允许的最短间隔为 1 tick。这个设置只改变可用的下限，已有程序仍按各自设置的间隔运行。大型工厂建议先从 20 ticks 开始，根据服务器负载逐步调整。
 
----
+管理员可以编辑世界目录下的 `serverconfig/ultimate_factory_terminal-server.toml`。
+
+```toml
+[high_frequency]
+enableHighFrequencyMode = true
+minTickInterval = 1
+```
+
+`minTickInterval` 可设为 1 到 20。将 `enableHighFrequencyMode` 改为 `false` 可恢复 SFM 自身的间隔限制。
 
 ## 从源码构建
 
-需要 **JDK 21**。在 PowerShell 下若默认 Java 版本不是 21，请先将当前会话的 `$env:JAVA_HOME` 指向本机 JDK 21：
+使用 JDK 21，在项目根目录执行 `.\gradlew.bat build`（Windows）或 `./gradlew build`（Linux / macOS）。构建会运行单元测试，成品位于 `build/libs/`。
 
-```powershell
-.\gradlew.bat test        # 运行纯 Java 单元测试（无需启动游戏）
-.\gradlew.bat build       # 构建模组 JAR（输出至 build/libs/ultimate_factory_terminal-1.0.0.jar）
-.\gradlew.bat runClient   # 启动开发环境客户端
-```
-
-## 相关文档
-
-- [Phase 3 实现与验证说明](docs/phase-3.md)
-- [Phase 2 · SFML 双向转换约定](docs/phase-2.md)
-- [SFM 4.34.0 对接清单](docs/sfm-source-map.md)
-
-## 许可协议
-
-本项目采用 [MIT License](LICENSE) 开源。
+本项目采用 [MIT 许可证](LICENSE)。感谢 TeamDman 和 [Super Factory Manager](https://github.com/TeamDman/SuperFactoryManager) 的贡献者。
