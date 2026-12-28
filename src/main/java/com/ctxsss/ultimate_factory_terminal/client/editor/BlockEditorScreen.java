@@ -29,12 +29,17 @@ public class BlockEditorScreen extends Screen {
     private final NativeEditorBridge bridge;
     private final List<LabelAutoComplete.BoundLabel> boundLabels;
     private final List<String> boundLabelNames;
+    private final List<String> catalogResources;
+    private final List<String> catalogTags;
     private SfmlDocument document;
     private BlockLayout.Snapshot layout;
     private ParameterInspector inspector;
 
     private boolean paletteOpen;
     private boolean labelTableOpen = false; // Default OFF per user request.
+    private boolean settingsOpen = false;
+    private int settingsX, settingsY, settingsW, settingsH;
+    private Button settingsToggleAutoCompleteBtn, settingsDoneBtn;
     private int labelTableScroll = 0;
     private int labelTableX, labelTableY, labelTableH;
     private double zoom = 1.0;
@@ -56,7 +61,7 @@ public class BlockEditorScreen extends Screen {
     private int canvasX, canvasY, canvasW, canvasH;
     private final List<Button> paletteButtons = new ArrayList<>();
     private final List<BlockPaletteTemplate> paletteTemplates = new ArrayList<>();
-    private Button returnBtn, saveBtn, paletteToggleBtn, labelTableToggleBtn, zoomOutBtn, zoomInBtn, fitBtn;
+    private Button returnBtn, saveBtn, paletteToggleBtn, labelTableToggleBtn, zoomOutBtn, zoomInBtn, fitBtn, settingsBtn;
     private Button invalidBackBtn;
 
     public BlockEditorScreen(NativeEditorBridge bridge) {
@@ -64,6 +69,8 @@ public class BlockEditorScreen extends Screen {
         this.bridge = bridge;
         this.boundLabels = DiskLabelReader.readBoundLabels(bridge.openContext());
         this.boundLabelNames = this.boundLabels.stream().map(LabelAutoComplete.BoundLabel::name).toList();
+        this.catalogResources = ClientCatalogReader.readResources();
+        this.catalogTags = ClientCatalogReader.readTags();
         this.document = Sfml.parse(bridge.readDraft());
     }
 
@@ -87,7 +94,10 @@ public class BlockEditorScreen extends Screen {
                     () -> returnToNative(firstDiagnosticOffset())
             );
         }
+        inspector.setAutoCompleteEnabled(EditorSettings.isAutoCompleteEnabled());
         inspector.setAvailableLabels(boundLabelNames);
+        inspector.setAvailableResources(catalogResources);
+        inspector.setAvailableTags(catalogTags);
         inspector.setScreenBounds(this.width, this.height);
 
         // Collapse palette automatically on narrow screens (e.g. GUI Scale 4x).
@@ -149,6 +159,30 @@ public class BlockEditorScreen extends Screen {
         int fitW = Math.min(48, Math.max(36, font.width(Component.translatable("uft.button.fit")) + 10));
         fitBtn = addRenderableWidget(Button.builder(Component.translatable("uft.button.fit"), btn -> fitView())
                 .bounds(x, y, fitW, h).build());
+        x += fitW + 4;
+
+        int setW = Math.min(54, Math.max(38, font.width(Component.translatable("uft.button.settings")) + 10));
+        settingsBtn = addRenderableWidget(Button.builder(Component.translatable("uft.button.settings"), btn -> {
+                    settingsOpen = !settingsOpen;
+                    if (settingsOpen) inspector.closeSuggestions();
+                    updateSettingsBounds();
+                })
+                .bounds(x, y, setW, h)
+                .tooltip(Tooltip.create(Component.translatable("uft.button.settings.tooltip")))
+                .build());
+
+        settingsToggleAutoCompleteBtn = Button.builder(autoCompleteButtonLabel(), btn -> {
+                    boolean next = !EditorSettings.isAutoCompleteEnabled();
+                    EditorSettings.setAutoCompleteEnabled(next);
+                    inspector.setAutoCompleteEnabled(next);
+                    btn.setMessage(autoCompleteButtonLabel());
+                })
+                .bounds(0, 0, 180, 20)
+                .build();
+        settingsDoneBtn = Button.builder(Component.translatable("uft.button.done"), btn -> settingsOpen = false)
+                .bounds(0, 0, 88, 20)
+                .build();
+        updateSettingsBounds();
 
         // Palette buttons (rendered manually so we can support both click-to-add and drag-from-palette).
         int py = TOOLBAR_H + 22;
@@ -170,6 +204,29 @@ public class BlockEditorScreen extends Screen {
         rebuildBlockLayout();
     }
 
+    private Component autoCompleteButtonLabel() {
+        boolean on = EditorSettings.isAutoCompleteEnabled();
+        return Component.literal(on ? "☑ " : "☐ ")
+                .append(Component.translatable(on ? "uft.settings.autocomplete_on" : "uft.settings.autocomplete_off"));
+    }
+
+    private void updateSettingsBounds() {
+        settingsW = Math.min(280, Math.max(200, this.width - 24));
+        settingsH = 112;
+        settingsX = (this.width - settingsW) / 2;
+        settingsY = Math.max(TOOLBAR_H + 8, (this.height - settingsH) / 2);
+        if (settingsToggleAutoCompleteBtn != null) {
+            settingsToggleAutoCompleteBtn.setX(settingsX + 12);
+            settingsToggleAutoCompleteBtn.setY(settingsY + 42);
+            settingsToggleAutoCompleteBtn.setWidth(settingsW - 24);
+            settingsToggleAutoCompleteBtn.setMessage(autoCompleteButtonLabel());
+        }
+        if (settingsDoneBtn != null) {
+            settingsDoneBtn.setX(settingsX + (settingsW - settingsDoneBtn.getWidth()) / 2);
+            settingsDoneBtn.setY(settingsY + settingsH - 28);
+        }
+    }
+
     private void updateLayoutGeometry() {
         int leftEdge = paletteOpen ? PALETTE_W : 0;
         labelTableX = leftEdge;
@@ -184,6 +241,7 @@ public class BlockEditorScreen extends Screen {
         inspector.setScreenBounds(this.width, this.height);
         inspector.setBounds(this.width - inspW, TOOLBAR_H, inspW, this.height - TOOLBAR_H);
         clampLabelTableScroll();
+        updateSettingsBounds();
         if (invalidBackBtn != null) {
             invalidBackBtn.setX(canvasX + Math.max(8, (canvasW - invalidBackBtn.getWidth()) / 2));
             invalidBackBtn.setY(TOOLBAR_H + 46);
@@ -406,6 +464,10 @@ public class BlockEditorScreen extends Screen {
             inspector.render(graphics, mx, my, partialTick);
         }
 
+        if (settingsOpen) {
+            renderSettingsModal(graphics, mx, my, partialTick);
+        }
+
         // Drag ghost preview
         if (draggingBlock != null || draggingTemplate != null) {
             String ghostLabel = draggingTemplate != null
@@ -431,6 +493,21 @@ public class BlockEditorScreen extends Screen {
         }
     }
 
+    private void renderSettingsModal(GuiGraphics graphics, int mx, int my, float partialTick) {
+        graphics.fill(0, 0, this.width, this.height, 0x88000000);
+        graphics.fill(settingsX, settingsY, settingsX + settingsW, settingsY + settingsH, 0xFA1F252F);
+        graphics.renderOutline(settingsX, settingsY, settingsW, settingsH, 0xFF60A5FA);
+
+        graphics.fill(settingsX + 1, settingsY + 1, settingsX + settingsW - 1, settingsY + 24, 0xFF28303E);
+        graphics.drawString(font, Component.translatable("uft.settings.title"), settingsX + 10, settingsY + 8, 0xFFFFFFFF, false);
+        graphics.drawString(font, Component.translatable("uft.settings.autocomplete_label"), settingsX + 12, settingsY + 30, 0xFFCBD5E1, false);
+        settingsToggleAutoCompleteBtn.render(graphics, mx, my, partialTick);
+        graphics.drawString(font, font.plainSubstrByWidth(
+                Component.translatable("uft.settings.local_only_hint").getString(), settingsW - 24),
+                settingsX + 12, settingsY + 67, 0xFF94A3B8, false);
+        settingsDoneBtn.render(graphics, mx, my, partialTick);
+    }
+
     private void renderToolbar(GuiGraphics graphics) {
         graphics.fill(0, 0, this.width, TOOLBAR_H, 0xFF232933);
         graphics.fill(0, TOOLBAR_H - 1, this.width, TOOLBAR_H, 0xFF3B4252);
@@ -444,7 +521,7 @@ public class BlockEditorScreen extends Screen {
 
         String rightText = sourceLabel + " | " + zoomLabel + " | ";
         int totalRightW = font.width(rightText) + font.width(counter) + 8;
-        int minLeft = fitBtn.getX() + fitBtn.getWidth() + 6;
+        int minLeft = settingsBtn.getX() + settingsBtn.getWidth() + 6;
         if (this.width - totalRightW >= minLeft) {
             int rx = this.width - totalRightW;
             graphics.drawString(font, rightText, rx, 9, 0xFFD1D5DB, false);
@@ -666,6 +743,16 @@ public class BlockEditorScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
+        if (settingsOpen) {
+            if (settingsToggleAutoCompleteBtn.mouseClicked(mx, my, button)
+                    || settingsDoneBtn.mouseClicked(mx, my, button)) {
+                return true;
+            }
+            if (mx < settingsX || mx >= settingsX + settingsW || my < settingsY || my >= settingsY + settingsH) {
+                settingsOpen = false;
+            }
+            return true;
+        }
         // Autocomplete popup may float over any panel; let it consume clicks first.
         if (inspector.isSuggestionOpen() && inspector.mouseClicked(mx, my, button)) {
             return true;
@@ -848,6 +935,9 @@ public class BlockEditorScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double scrollX, double scrollY) {
+        if (settingsOpen) {
+            return true;
+        }
         if (inspector.isOpen() && inspector.mouseScrolled(mx, my, scrollY)) {
             return true;
         }
@@ -893,6 +983,10 @@ public class BlockEditorScreen extends Screen {
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            if (settingsOpen) {
+                settingsOpen = false;
+                return true;
+            }
             if (inspector.isSuggestionOpen()) {
                 inspector.closeSuggestions();
                 return true;
@@ -905,6 +999,9 @@ public class BlockEditorScreen extends Screen {
             returnToNative(-1);
             return true;
         }
+        if (settingsOpen) {
+            return true;
+        }
         if (inspector.isOpen() && inspector.hasFocusedInput()) {
             return inspector.keyPressed(keyCode, scanCode, modifiers);
         }
@@ -913,6 +1010,9 @@ public class BlockEditorScreen extends Screen {
 
     @Override
     public boolean charTyped(char codePoint, int modifiers) {
+        if (settingsOpen) {
+            return true;
+        }
         if (inspector.isOpen() && inspector.hasFocusedInput()) {
             return inspector.charTyped(codePoint, modifiers);
         }

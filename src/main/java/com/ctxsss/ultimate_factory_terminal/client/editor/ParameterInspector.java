@@ -14,18 +14,26 @@ import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.StringJoiner;
 import java.util.function.Consumer;
 
-/** Scrollable parameter editor side panel covering every field of the Phase 2 SFML IR. */
+/** Scrollable parameter editor side panel with limit selector and unified VSCode-style autocomplete. */
 public final class ParameterInspector {
     private static final int HEADER_H = 24;
     private static final int FOOTER_H = 44;
     private static final int PAD = 8;
     private static final int FIELD_H = 18;
     private static final int ROW_GAP = 4;
+    private static final int MAX_VISIBLE_SUGGESTIONS = 6;
+    private static final int SUGGESTION_ROW_H = 14;
+    private static final int SUGGESTION_HINT_H = 12;
+
+    private enum SuggestionMode { LABEL, RESOURCE, TAG }
 
     private static final Block.Side[] CONCRETE_SIDES = {
             Block.Side.TOP, Block.Side.BOTTOM, Block.Side.NORTH,
@@ -52,7 +60,7 @@ public final class ParameterInspector {
         }
     }
 
-    private static final class LimitEditor {
+    private final class LimitEditor {
         final EditBox qtyBox;
         boolean qtyEach;
         final EditBox retainBox;
@@ -66,14 +74,15 @@ public final class ParameterInspector {
             this.qtyEach = initial.quantity().map(Block.Quantity::each).orElse(false);
             this.retainBox = makeBox(font, 40, initial.retain().map(q -> Long.toString(q.amount())).orElse(""));
             this.retainEach = initial.retain().map(Block.Quantity::each).orElse(false);
-            this.resourcesBox = makeBox(font, 1024, BlockFormCodec.formatResources(initial.filter().resources(), " OR "));
+            this.resourcesBox = makeSuggestBox(font, 1024,
+                    BlockFormCodec.formatResources(initial.filter().resources(), " OR "), SuggestionMode.RESOURCE);
             if (initial.filter().tag().isPresent()) {
                 Block.Tag tag = initial.filter().tag().get();
                 this.tagMode = tag.without() ? 2 : 1;
-                this.tagBox = makeBox(font, 256, tag.matcher());
+                this.tagBox = makeSuggestBox(font, 256, tag.matcher(), SuggestionMode.TAG);
             } else {
                 this.tagMode = 0;
-                this.tagBox = makeBox(font, 256, "");
+                this.tagBox = makeSuggestBox(font, 256, "", SuggestionMode.TAG);
             }
         }
 
@@ -86,6 +95,21 @@ public final class ParameterInspector {
                     ? new Block.Filter(BlockFormCodec.parseResources(resourcesBox.getValue()), Optional.empty())
                     : BlockFormCodec.parseFilter(resourcesBox.getValue(), tagBox.getValue(), tagMode == 2);
             return new Block.Limit(qty, retain, filter);
+        }
+
+        String summary() {
+            StringJoiner j = new StringJoiner(" ");
+            String q = qtyBox.getValue().trim();
+            if (!q.isEmpty()) j.add(q + (qtyEach ? " EACH" : ""));
+            String r = retainBox.getValue().trim();
+            if (!r.isEmpty()) j.add("RETAIN " + r + (retainEach ? " EACH" : ""));
+            String res = resourcesBox.getValue().trim();
+            if (!res.isEmpty()) j.add(BlockDisplayFormatter.truncate(res, 22));
+            if (tagMode != 0 && !tagBox.getValue().trim().isEmpty()) {
+                j.add((tagMode == 2 ? "WITHOUT TAG " : "WITH TAG ") + BlockDisplayFormatter.truncate(tagBox.getValue().trim(), 16));
+            }
+            String out = j.toString();
+            return out.isEmpty() ? Component.translatable("uft.limit.empty_summary").getString() : out;
         }
     }
 
@@ -104,6 +128,7 @@ public final class ParameterInspector {
 
     private final List<FieldRow> rows = new ArrayList<>();
     private final List<AbstractWidget> footerButtons = new ArrayList<>();
+    private final Map<EditBox, SuggestionMode> suggestModes = new IdentityHashMap<>();
     private Button applyOrReturnBtn;
     private Button closeBtn;
 
@@ -117,6 +142,7 @@ public final class ParameterInspector {
     private boolean transferEach;
     private boolean emptySlotsOnly;
     private final List<LimitEditor> limitEditors = new ArrayList<>();
+    private int selectedLimitIndex = 0;
     private EditBox exceptBox;
 
     private Block.Comparison condComparison = Block.Comparison.GE;
@@ -133,19 +159,20 @@ public final class ParameterInspector {
 
     private AbstractWidget focusedWidget;
 
-    // Disk labels & VSCode-style autocomplete state
+    // Autocomplete catalogs & state
+    private boolean autoCompleteEnabled = true;
     private List<String> availableLabels = List.of();
+    private List<String> availableResources = List.of();
+    private List<String> availableTags = List.of();
     private boolean suppressAutoComplete = false;
     private boolean suggestionOpen = false;
+    private EditBox suggestionTarget = null;
     private List<String> suggestions = List.of();
     private int suggestionIndex = 0;
     private int suggestionScroll = 0;
     private int screenWidth = 800;
     private int screenHeight = 600;
     private int popupX, popupY, popupW, popupH;
-    private static final int MAX_VISIBLE_SUGGESTIONS = 6;
-    private static final int SUGGESTION_ROW_H = 14;
-    private static final int SUGGESTION_HINT_H = 12;
 
     public ParameterInspector(Font font, Runnable onClose, Consumer<Block> onApply,
                               Consumer<Block.Conditional> onToggleElse, Runnable onReturnToNative) {
@@ -158,11 +185,34 @@ public final class ParameterInspector {
 
     public boolean isOpen() { return target != null; }
     public Block target() { return target; }
+    public boolean hasFocusedInput() {
+        return focusedWidget instanceof EditBox box && box.isFocused();
+    }
+
+    public void setError(String error) {
+        this.errorMessage = error;
+    }
+
+    public void setAutoCompleteEnabled(boolean enabled) {
+        this.autoCompleteEnabled = enabled;
+        if (!enabled) {
+            closeSuggestions();
+        }
+    }
+
     public void setAvailableLabels(List<String> labels) {
         this.availableLabels = labels == null ? List.of() : List.copyOf(labels);
-        if (suggestionOpen) {
-            updateSuggestions(false);
+        if (suggestionOpen && suggestionTarget != null && suggestModes.get(suggestionTarget) == SuggestionMode.LABEL) {
+            updateSuggestions(suggestionTarget, false);
         }
+    }
+
+    public void setAvailableResources(List<String> resources) {
+        this.availableResources = resources == null ? List.of() : List.copyOf(resources);
+    }
+
+    public void setAvailableTags(List<String> tags) {
+        this.availableTags = tags == null ? List.of() : List.copyOf(tags);
     }
 
     public void setScreenBounds(int screenWidth, int screenHeight) {
@@ -193,11 +243,12 @@ public final class ParameterInspector {
     }
 
     public boolean isSuggestionOpen() {
-        return isOpen() && suggestionOpen && !suggestions.isEmpty();
+        return isOpen() && autoCompleteEnabled && suggestionOpen && suggestionTarget != null && !suggestions.isEmpty();
     }
 
     public void closeSuggestions() {
         suggestionOpen = false;
+        suggestionTarget = null;
         suggestions = List.of();
         suggestionIndex = 0;
         suggestionScroll = 0;
@@ -207,13 +258,6 @@ public final class ParameterInspector {
         if (!isOpen()) return false;
         if (mx >= x && mx < x + width && my >= y && my < y + height) return true;
         return isSuggestionOpen() && mx >= popupX && mx < popupX + popupW && my >= popupY && my < popupY + popupH;
-    }
-    public boolean hasFocusedInput() {
-        return focusedWidget instanceof EditBox box && box.isFocused();
-    }
-
-    public void setError(String error) {
-        this.errorMessage = error;
     }
 
     public void setBounds(int x, int y, int width, int height) {
@@ -232,6 +276,7 @@ public final class ParameterInspector {
         this.target = target;
         this.errorMessage = null;
         this.scrollY = 0;
+        this.selectedLimitIndex = 0;
         this.focusedWidget = null;
         closeSuggestions();
         loadFromModel(target);
@@ -245,6 +290,7 @@ public final class ParameterInspector {
         closeSuggestions();
         if (updatedTarget != null) {
             loadFromModel(updatedTarget);
+            clampSelectedLimit();
             rebuildWidgets(false);
         }
     }
@@ -255,9 +301,18 @@ public final class ParameterInspector {
         this.errorMessage = null;
         this.focusedWidget = null;
         this.labelsBox = null;
+        this.suggestModes.clear();
         closeSuggestions();
         this.rows.clear();
         this.footerButtons.clear();
+    }
+
+    private void clampSelectedLimit() {
+        if (limitEditors.isEmpty()) {
+            selectedLimitIndex = 0;
+        } else {
+            selectedLimitIndex = Math.max(0, Math.min(selectedLimitIndex, limitEditors.size() - 1));
+        }
     }
 
     private void loadFromModel(Block block) {
@@ -271,14 +326,13 @@ public final class ParameterInspector {
 
     private void loadFromModelInner(Block block) {
         limitEditors.clear();
+        suggestModes.clear();
         selectedSides.clear();
         eachSide = false;
         rotation = Block.Rotation.NONE;
         labelsBox = null;
         switch (block) {
-            case Block.Name name -> {
-                nameBox = makeBox(font, 512, name.value());
-            }
+            case Block.Name name -> nameBox = makeBox(font, 512, name.value());
             case Block.Trigger trigger -> {
                 if (trigger.event() instanceof Block.Timer timer) {
                     triggerPulse = false;
@@ -297,28 +351,31 @@ public final class ParameterInspector {
                 for (Block.Limit limit : io.limits()) {
                     limitEditors.add(new LimitEditor(font, limit));
                 }
-                exceptBox = makeBox(font, 1024, BlockFormCodec.formatResources(io.except(), ", "));
+                clampSelectedLimit();
+                exceptBox = makeSuggestBox(font, 1024,
+                        BlockFormCodec.formatResources(io.except(), ", "), SuggestionMode.RESOURCE);
                 loadAccess(io.access());
             }
             case Block.Conditional cond -> {
                 Block.Has has = cond.condition();
                 condComparison = has.comparison();
                 condAmountBox = makeBox(font, 32, Long.toString(has.amount()));
-                condResourcesBox = makeBox(font, 1024, BlockFormCodec.formatResources(has.filter().resources(), " OR "));
+                condResourcesBox = makeSuggestBox(font, 1024,
+                        BlockFormCodec.formatResources(has.filter().resources(), " OR "), SuggestionMode.RESOURCE);
                 if (has.filter().tag().isPresent()) {
                     Block.Tag tag = has.filter().tag().get();
                     condTagMode = tag.without() ? 2 : 1;
-                    condTagBox = makeBox(font, 256, tag.matcher());
+                    condTagBox = makeSuggestBox(font, 256, tag.matcher(), SuggestionMode.TAG);
                 } else {
                     condTagMode = 0;
-                    condTagBox = makeBox(font, 256, "");
+                    condTagBox = makeSuggestBox(font, 256, "", SuggestionMode.TAG);
                 }
-                exceptBox = makeBox(font, 1024, BlockFormCodec.formatResources(has.except(), ", "));
+                exceptBox = makeSuggestBox(font, 1024,
+                        BlockFormCodec.formatResources(has.except(), ", "), SuggestionMode.RESOURCE);
                 loadAccess(has.access());
             }
-            case Block.Forget forget -> {
-                labelsBox = makeLabelBox(font, 1024, BlockFormCodec.formatLabels(forget.labels()));
-            }
+            case Block.Forget forget -> labelsBox = makeSuggestBox(font, 1024,
+                    BlockFormCodec.formatLabels(forget.labels()), SuggestionMode.LABEL);
             case RawCodeBlock ignored -> {
                 // Read-only view.
             }
@@ -326,7 +383,7 @@ public final class ParameterInspector {
     }
 
     private void loadAccess(Block.Access access) {
-        labelsBox = makeLabelBox(font, 1024, BlockFormCodec.formatLabels(access.labels()));
+        labelsBox = makeSuggestBox(font, 1024, BlockFormCodec.formatLabels(access.labels()), SuggestionMode.LABEL);
         rotation = access.rotation();
         if (access.sides().size() == 1 && access.sides().getFirst() == Block.Side.EACH) {
             eachSide = true;
@@ -336,29 +393,48 @@ public final class ParameterInspector {
         slotsBox = makeBox(font, 256, BlockFormCodec.formatSlots(access.slots()));
     }
 
-    private EditBox makeLabelBox(Font font, int maxLen, String value) {
+    private EditBox makeSuggestBox(Font font, int maxLen, String value, SuggestionMode mode) {
         EditBox box = makeBox(font, maxLen, value);
+        suggestModes.put(box, mode);
         box.setResponder(text -> {
-            if (suppressAutoComplete) return;
+            if (suppressAutoComplete || !autoCompleteEnabled) return;
             if (focusedWidget == box) {
-                updateSuggestions(false);
+                updateSuggestions(box, false);
             }
         });
         return box;
     }
 
-    private void updateSuggestions(boolean allowEmpty) {
-        if (labelsBox == null || focusedWidget != labelsBox || availableLabels.isEmpty()) {
+    private void updateSuggestions(EditBox box, boolean allowEmpty) {
+        if (!autoCompleteEnabled || box == null || focusedWidget != box) {
             closeSuggestions();
             return;
         }
-        LabelAutoComplete.TokenSpan token = LabelAutoComplete.extractTokenAtCursor(
-                labelsBox.getValue(), labelsBox.getCursorPosition());
-        List<String> matches = LabelAutoComplete.suggest(availableLabels, token.query(), allowEmpty, !allowEmpty);
+        SuggestionMode mode = suggestModes.get(box);
+        if (mode == null) {
+            closeSuggestions();
+            return;
+        }
+        List<String> matches = switch (mode) {
+            case LABEL -> {
+                LabelAutoComplete.TokenSpan token = LabelAutoComplete.extractTokenAtCursor(
+                        box.getValue(), box.getCursorPosition());
+                yield LabelAutoComplete.suggest(availableLabels, token.query(), allowEmpty, !allowEmpty);
+            }
+            case RESOURCE -> {
+                AutoCompleteEngine.TokenSpan token = AutoCompleteEngine.extractResourceTokenAtCursor(
+                        box.getValue(), box.getCursorPosition());
+                yield AutoCompleteEngine.suggestResources(availableResources, token.query(),
+                        allowEmpty, !allowEmpty, AutoCompleteEngine.DEFAULT_MAX_RESULTS);
+            }
+            case TAG -> AutoCompleteEngine.suggestTags(availableTags, box.getValue(),
+                    allowEmpty, !allowEmpty, AutoCompleteEngine.DEFAULT_MAX_RESULTS);
+        };
         if (matches.isEmpty()) {
             closeSuggestions();
             return;
         }
+        this.suggestionTarget = box;
         this.suggestions = matches;
         this.suggestionIndex = Math.max(0, Math.min(suggestionIndex, matches.size() - 1));
         this.suggestionScroll = 0;
@@ -367,14 +443,34 @@ public final class ParameterInspector {
     }
 
     private void acceptSuggestion(String chosen) {
-        if (labelsBox == null || chosen == null) return;
+        EditBox box = suggestionTarget;
+        if (box == null || chosen == null) return;
+        SuggestionMode mode = suggestModes.get(box);
+        if (mode == null) return;
+
         suppressAutoComplete = true;
         try {
-            LabelAutoComplete.Replacement rep = LabelAutoComplete.applyCompletion(
-                    labelsBox.getValue(), labelsBox.getCursorPosition(), chosen);
-            labelsBox.setValue(rep.newText());
-            labelsBox.setCursorPosition(rep.newCursor());
-            labelsBox.setHighlightPos(rep.newCursor());
+            switch (mode) {
+                case LABEL -> {
+                    LabelAutoComplete.Replacement rep = LabelAutoComplete.applyCompletion(
+                            box.getValue(), box.getCursorPosition(), chosen);
+                    box.setValue(rep.newText());
+                    box.setCursorPosition(rep.newCursor());
+                    box.setHighlightPos(rep.newCursor());
+                }
+                case RESOURCE -> {
+                    AutoCompleteEngine.Replacement rep = AutoCompleteEngine.applyResourceCompletion(
+                            box.getValue(), box.getCursorPosition(), chosen);
+                    box.setValue(rep.newText());
+                    box.setCursorPosition(rep.newCursor());
+                    box.setHighlightPos(rep.newCursor());
+                }
+                case TAG -> {
+                    box.setValue(chosen);
+                    box.setCursorPosition(chosen.length());
+                    box.setHighlightPos(chosen.length());
+                }
+            }
         } finally {
             suppressAutoComplete = false;
         }
@@ -393,26 +489,28 @@ public final class ParameterInspector {
     }
 
     private void computePopupBounds() {
-        if (labelsBox == null || suggestions.isEmpty()) {
+        EditBox box = suggestionTarget;
+        if (box == null || suggestions.isEmpty()) {
             popupW = 0;
             popupH = 0;
             return;
         }
-        int maxTextW = 100;
-        for (String item : suggestions) {
-            maxTextW = Math.max(maxTextW, font.width(item) + 16);
+        int maxTextW = 110;
+        int sample = Math.min(suggestions.size(), 16);
+        for (int i = 0; i < sample; i++) {
+            maxTextW = Math.max(maxTextW, font.width(suggestions.get(i)) + 16);
         }
         int hintW = font.width(Component.translatable("uft.autocomplete.hint")) + 10;
-        popupW = Math.min(Math.max(labelsBox.getWidth(), Math.max(maxTextW, hintW)), Math.max(120, screenWidth - 8));
+        popupW = Math.min(Math.max(box.getWidth(), Math.max(maxTextW, hintW)), Math.max(140, screenWidth - 8));
         int visible = Math.min(MAX_VISIBLE_SUGGESTIONS, suggestions.size());
         popupH = visible * SUGGESTION_ROW_H + SUGGESTION_HINT_H + 4;
 
-        popupX = Math.max(2, Math.min(labelsBox.getX(), screenWidth - popupW - 2));
-        int belowY = labelsBox.getY() + labelsBox.getHeight() + 1;
+        popupX = Math.max(2, Math.min(box.getX(), screenWidth - popupW - 2));
+        int belowY = box.getY() + box.getHeight() + 1;
         if (belowY + popupH <= screenHeight - 2) {
             popupY = belowY;
         } else {
-            int aboveY = labelsBox.getY() - popupH - 1;
+            int aboveY = box.getY() - popupH - 1;
             popupY = aboveY >= 2 ? aboveY : Math.max(2, screenHeight - popupH - 2);
         }
     }
@@ -437,6 +535,7 @@ public final class ParameterInspector {
 
     private void rebuildWidgets(boolean resetScroll) {
         rows.clear();
+        closeSuggestions();
         layoutFooter();
         if (!isOpen()) return;
         if (resetScroll) scrollY = 0;
@@ -445,9 +544,7 @@ public final class ParameterInspector {
         int cursorY = PAD;
 
         switch (target) {
-            case Block.Name ignored -> {
-                cursorY = addLabeledField("uft.field.name", nameBox, cursorY, innerW);
-            }
+            case Block.Name ignored -> cursorY = addLabeledField("uft.field.name", nameBox, cursorY, innerW);
             case Block.Trigger ignored -> {
                 Component modeLabel = Component.translatable(triggerPulse
                         ? "uft.field.trigger.mode_pulse" : "uft.field.trigger.mode_timer");
@@ -492,51 +589,7 @@ public final class ParameterInspector {
                 }
 
                 cursorY += 4;
-                Button addLimitBtn = Button.builder(Component.translatable("uft.button.add_limit"), btn -> {
-                    limitEditors.add(new LimitEditor(font,
-                            new Block.Limit(Optional.of(new Block.Quantity(64, false)), Optional.empty(), Block.Filter.ANY)));
-                    rebuildWidgets(false);
-                }).bounds(0, 0, innerW, FIELD_H).build();
-                cursorY = addLabeledField("uft.field.limits", addLimitBtn, cursorY, innerW);
-
-                for (int i = 0; i < limitEditors.size(); i++) {
-                    final int idx = i;
-                    LimitEditor ed = limitEditors.get(i);
-                    Button removeBtn = Button.builder(
-                            Component.translatable("uft.button.remove_limit", idx + 1),
-                            btn -> {
-                                limitEditors.remove(idx);
-                                rebuildWidgets(false);
-                            }).bounds(0, 0, innerW, 16).build();
-                    cursorY = addRow(null, removeBtn, cursorY, 16, true, 0);
-
-                    int half = (innerW - 4) / 2;
-                    ed.qtyBox.setWidth(half);
-                    Button qtyEachBtn = toggleButton("uft.field.qty_each", ed.qtyEach, () -> {
-                        ed.qtyEach = !ed.qtyEach;
-                        rebuildWidgets(false);
-                    }, half);
-                    cursorY = addPair("uft.field.quantity", ed.qtyBox, qtyEachBtn, cursorY, half);
-
-                    ed.retainBox.setWidth(half);
-                    Button retainEachBtn = toggleButton("uft.field.qty_each", ed.retainEach, () -> {
-                        ed.retainEach = !ed.retainEach;
-                        rebuildWidgets(false);
-                    }, half);
-                    cursorY = addPair("uft.field.retain", ed.retainBox, retainEachBtn, cursorY, half);
-
-                    cursorY = addLabeledField("uft.field.resources", ed.resourcesBox, cursorY, innerW);
-
-                    Button tagModeBtn = Button.builder(tagModeLabel(ed.tagMode), btn -> {
-                        ed.tagMode = (ed.tagMode + 1) % 3;
-                        rebuildWidgets(false);
-                    }).bounds(0, 0, innerW, 16).build();
-                    cursorY = addLabeledField("uft.field.tag_mode", tagModeBtn, cursorY, innerW);
-                    if (ed.tagMode != 0) {
-                        cursorY = addLabeledField("uft.field.tag_matcher", ed.tagBox, cursorY, innerW);
-                    }
-                    cursorY += 4;
-                }
+                cursorY = addLimitSelectorSection(cursorY, innerW);
 
                 cursorY = addLabeledField("uft.field.except", exceptBox, cursorY, innerW);
                 cursorY += 4;
@@ -577,18 +630,130 @@ public final class ParameterInspector {
                         ? Component.translatable("uft.hint.else_locked").getString() : null,
                         elseBtn, cursorY, FIELD_H, true, 0);
             }
-            case Block.Forget ignored -> {
-                cursorY = addLabeledField("uft.field.forget_labels", labelsBox, cursorY, innerW);
-            }
-            case RawCodeBlock ignored -> {
-                // Rendered directly in render() as wrapped read-only text.
-                cursorY += 120;
-            }
+            case Block.Forget ignored -> cursorY = addLabeledField("uft.field.forget_labels", labelsBox, cursorY, innerW);
+            case RawCodeBlock ignored -> cursorY += 120;
         }
 
         contentHeight = cursorY + PAD;
         clampScroll();
         positionRows();
+    }
+
+    /** Renders a compact single-condition selector instead of expanding all conditions vertically. */
+    private int addLimitSelectorSection(int cursorY, int innerW) {
+        clampSelectedLimit();
+        if (limitEditors.isEmpty()) {
+            Button addBtn = Button.builder(Component.translatable("uft.button.add_limit"), btn -> {
+                limitEditors.add(new LimitEditor(font,
+                        new Block.Limit(Optional.of(new Block.Quantity(64, false)), Optional.empty(), Block.Filter.ANY)));
+                selectedLimitIndex = 0;
+                rebuildWidgets(false);
+            }).bounds(0, 0, innerW, FIELD_H).build();
+            return addLabeledField("uft.field.limits_empty", addBtn, cursorY, innerW);
+        }
+
+        // Selector toolbar: [<] [条件 #1/N] [>] [+] [×]
+        int count = limitEditors.size();
+        int navBtnW = 18;
+        int addBtnW = 18;
+        int delBtnW = 18;
+        int gap = 2;
+        int labelW = Math.max(48, innerW - (navBtnW * 2 + addBtnW + delBtnW + gap * 4));
+
+        cursorY += font.lineHeight + 2;
+        int rx = 0;
+        Button prevBtn = Button.builder(Component.literal("<"), btn -> {
+            selectedLimitIndex = (selectedLimitIndex - 1 + count) % count;
+            rebuildWidgets(false);
+        }).bounds(0, 0, navBtnW, 17).build();
+        prevBtn.active = count > 1;
+        rows.add(new FieldRow(Component.translatable("uft.field.limits").getString(), prevBtn, cursorY, 17, false, rx));
+        rx += navBtnW + gap;
+
+        Button statusBtn = Button.builder(
+                Component.translatable("uft.limit.selector", selectedLimitIndex + 1, count),
+                btn -> {
+                    if (count > 1) {
+                        selectedLimitIndex = (selectedLimitIndex + 1) % count;
+                        rebuildWidgets(false);
+                    }
+                }).bounds(0, 0, labelW, 17).build();
+        rows.add(new FieldRow(null, statusBtn, cursorY, 17, false, rx));
+        rx += labelW + gap;
+
+        Button nextBtn = Button.builder(Component.literal(">"), btn -> {
+            selectedLimitIndex = (selectedLimitIndex + 1) % count;
+            rebuildWidgets(false);
+        }).bounds(0, 0, navBtnW, 17).build();
+        nextBtn.active = count > 1;
+        rows.add(new FieldRow(null, nextBtn, cursorY, 17, false, rx));
+        rx += navBtnW + gap;
+
+        Button addBtn = Button.builder(Component.literal("+"), btn -> {
+            limitEditors.add(new LimitEditor(font,
+                    new Block.Limit(Optional.of(new Block.Quantity(64, false)), Optional.empty(), Block.Filter.ANY)));
+            selectedLimitIndex = limitEditors.size() - 1;
+            rebuildWidgets(false);
+        }).bounds(0, 0, addBtnW, 17).build();
+        rows.add(new FieldRow(null, addBtn, cursorY, 17, false, rx));
+        rx += addBtnW + gap;
+
+        Button delBtn = Button.builder(Component.literal("×"), btn -> {
+            limitEditors.remove(selectedLimitIndex);
+            clampSelectedLimit();
+            rebuildWidgets(false);
+        }).bounds(0, 0, delBtnW, 17).build();
+        rows.add(new FieldRow(null, delBtn, cursorY, 17, false, rx));
+        cursorY += 17 + ROW_GAP;
+
+        // Numbered quick-jump tab pills when there are 2+ conditions
+        if (count >= 2) {
+            int pillW = 24;
+            int pillGap = 2;
+            int perRow = Math.max(1, (innerW + pillGap) / (pillW + pillGap));
+            for (int i = 0; i < count; i++) {
+                final int idx = i;
+                int col = i % perRow;
+                int row = i / perRow;
+                boolean active = i == selectedLimitIndex;
+                Button pill = Button.builder(Component.literal((active ? "●" : "") + (i + 1)), btn -> {
+                    selectedLimitIndex = idx;
+                    rebuildWidgets(false);
+                }).bounds(0, 0, pillW, 15).build();
+                rows.add(new FieldRow(null, pill, cursorY + row * 17, 15, false, col * (pillW + pillGap)));
+            }
+            cursorY += ((count + perRow - 1) / perRow) * 17 + ROW_GAP;
+        }
+
+        // Only render the currently selected condition's fields!
+        LimitEditor ed = limitEditors.get(selectedLimitIndex);
+        int half = (innerW - 4) / 2;
+        ed.qtyBox.setWidth(half);
+        Button qtyEachBtn = toggleButton("uft.field.qty_each", ed.qtyEach, () -> {
+            ed.qtyEach = !ed.qtyEach;
+            rebuildWidgets(false);
+        }, half);
+        cursorY = addPair("uft.field.quantity", ed.qtyBox, qtyEachBtn, cursorY, half);
+
+        ed.retainBox.setWidth(half);
+        Button retainEachBtn = toggleButton("uft.field.qty_each", ed.retainEach, () -> {
+            ed.retainEach = !ed.retainEach;
+            rebuildWidgets(false);
+        }, half);
+        cursorY = addPair("uft.field.retain", ed.retainBox, retainEachBtn, cursorY, half);
+
+        cursorY = addLabeledField("uft.field.resources", ed.resourcesBox, cursorY, innerW);
+
+        Button tagModeBtn = Button.builder(tagModeLabel(ed.tagMode), btn -> {
+            ed.tagMode = (ed.tagMode + 1) % 3;
+            rebuildWidgets(false);
+        }).bounds(0, 0, innerW, 16).build();
+        cursorY = addLabeledField("uft.field.tag_mode", tagModeBtn, cursorY, innerW);
+        if (ed.tagMode != 0) {
+            cursorY = addLabeledField("uft.field.tag_matcher", ed.tagBox, cursorY, innerW);
+        }
+
+        return cursorY + 4;
     }
 
     private int addAccessFields(int cursorY, int innerW) {
@@ -632,8 +797,7 @@ public final class ParameterInspector {
             cursorY += ((CONCRETE_SIDES.length + cols - 1) / cols) * 17 + ROW_GAP;
         }
 
-        cursorY = addLabeledField("uft.field.slots", slotsBox, cursorY, innerW);
-        return cursorY;
+        return addLabeledField("uft.field.slots", slotsBox, cursorY, innerW);
     }
 
     private int addLabeledField(String labelKey, AbstractWidget widget, int cursorY, int innerW) {
@@ -720,7 +884,14 @@ public final class ParameterInspector {
             case Block.Transfer ignored -> {
                 List<Block.Limit> limits = new ArrayList<>();
                 for (int i = 0; i < limitEditors.size(); i++) {
-                    limits.add(limitEditors.get(i).toModel(i));
+                    try {
+                        limits.add(limitEditors.get(i).toModel(i));
+                    } catch (IllegalArgumentException ex) {
+                        // Switch straight to the failing condition so the user sees what to fix.
+                        selectedLimitIndex = i;
+                        rebuildWidgets(false);
+                        throw ex;
+                    }
                 }
                 List<String> except = BlockFormCodec.parseResources(exceptBox.getValue());
                 Block.Access access = buildAccess();
@@ -753,16 +924,13 @@ public final class ParameterInspector {
         if (!isOpen()) return;
         positionRows();
 
-        // Solid dark inspector backdrop so underlying canvas never bleeds through.
         graphics.fill(x, y, x + width, y + height, 0xF51A1E25);
         graphics.renderOutline(x, y, width, height, 0xFF4B5563);
 
-        // Header
         graphics.fill(x + 1, y + 1, x + width - 1, y + HEADER_H, 0xFF252B36);
         String headerKey = target instanceof RawCodeBlock ? "uft.inspector.raw_title" : "uft.inspector.title";
         graphics.drawString(font, Component.translatable(headerKey), x + PAD, y + 8, 0xFFE5E7EB, false);
 
-        // Scrollable content clipped inside scissor
         int bodyTop = y + HEADER_H;
         int bodyBottom = y + height - FOOTER_H;
         graphics.enableScissor(x + 1, bodyTop, x + width - 1, bodyBottom);
@@ -790,7 +958,6 @@ public final class ParameterInspector {
         }
         graphics.disableScissor();
 
-        // Scrollbar indicator if overflowing
         int viewH = Math.max(1, bodyBottom - bodyTop);
         if (contentHeight > viewH) {
             int barH = Math.max(16, (int) ((double) viewH * viewH / contentHeight));
@@ -800,7 +967,6 @@ public final class ParameterInspector {
             graphics.fill(x + width - 5, barY, x + width - 2, barY + barH, 0xFF6B7280);
         }
 
-        // Footer divider, error banner & pinned buttons
         graphics.fill(x + 1, bodyBottom, x + width - 1, y + height - 1, 0xFF20252E);
         graphics.fill(x + 1, bodyBottom, x + width - 1, bodyBottom + 1, 0xFF374151);
         if (errorMessage != null && !errorMessage.isEmpty()) {
@@ -811,7 +977,6 @@ public final class ParameterInspector {
             btn.render(graphics, mx, my, partialTick);
         }
 
-        // Render VSCode-style autocomplete popup on top (outside scissor clip)
         if (isSuggestionOpen()) {
             renderSuggestionPopup(graphics, mx, my);
         }
@@ -841,7 +1006,6 @@ public final class ParameterInspector {
             rowY += SUGGESTION_ROW_H;
         }
 
-        // Subtle footer hint
         int hintY = popupY + popupH - SUGGESTION_HINT_H;
         graphics.fill(popupX + 1, hintY - 1, popupX + popupW - 1, popupY + popupH - 1, 0xFF141820);
         String hint = font.plainSubstrByWidth(Component.translatable("uft.autocomplete.hint").getString(),
@@ -851,7 +1015,6 @@ public final class ParameterInspector {
 
     public boolean mouseClicked(double mx, double my, int button) {
         if (!isOpen()) return false;
-        // Autocomplete popup takes priority even if it extends outside inspector bounds.
         if (isSuggestionOpen() && button == 0
                 && mx >= popupX && mx < popupX + popupW && my >= popupY && my < popupY + popupH) {
             int visible = Math.min(MAX_VISIBLE_SUGGESTIONS, suggestions.size());
@@ -907,7 +1070,7 @@ public final class ParameterInspector {
 
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (!isOpen() || focusedWidget == null) return false;
-        if (focusedWidget == labelsBox) {
+        if (focusedWidget instanceof EditBox box && suggestModes.containsKey(box)) {
             if (isSuggestionOpen()) {
                 if (keyCode == GLFW.GLFW_KEY_UP) {
                     suggestionIndex = (suggestionIndex - 1 + suggestions.size()) % suggestions.size();
@@ -927,22 +1090,24 @@ public final class ParameterInspector {
                     closeSuggestions();
                     return true;
                 }
-            } else if (keyCode == GLFW.GLFW_KEY_SPACE && Screen.hasControlDown()) {
-                updateSuggestions(true);
+            } else if (autoCompleteEnabled && keyCode == GLFW.GLFW_KEY_SPACE && Screen.hasControlDown()) {
+                updateSuggestions(box, true);
                 return true;
             }
         }
         boolean handled = focusedWidget.keyPressed(keyCode, scanCode, modifiers);
-        if (focusedWidget == labelsBox && (keyCode == GLFW.GLFW_KEY_LEFT || keyCode == GLFW.GLFW_KEY_RIGHT
+        if (focusedWidget instanceof EditBox box && suggestModes.containsKey(box) && autoCompleteEnabled
+                && (keyCode == GLFW.GLFW_KEY_LEFT || keyCode == GLFW.GLFW_KEY_RIGHT
                 || keyCode == GLFW.GLFW_KEY_HOME || keyCode == GLFW.GLFW_KEY_END)) {
-            updateSuggestions(false);
+            updateSuggestions(box, false);
         }
         return handled;
     }
 
     public boolean charTyped(char codePoint, int modifiers) {
         if (!isOpen() || focusedWidget == null) return false;
-        if (focusedWidget == labelsBox && Screen.hasControlDown() && codePoint == ' ') {
+        if (focusedWidget instanceof EditBox box && suggestModes.containsKey(box)
+                && Screen.hasControlDown() && codePoint == ' ') {
             return true;
         }
         return focusedWidget.charTyped(codePoint, modifiers);
@@ -959,9 +1124,7 @@ public final class ParameterInspector {
     private void setFocus(AbstractWidget next) {
         if (focusedWidget != null && focusedWidget != next) {
             focusedWidget.setFocused(false);
-            if (focusedWidget == labelsBox) {
-                closeSuggestions();
-            }
+            closeSuggestions();
         }
         focusedWidget = next;
         focusedWidget.setFocused(true);
