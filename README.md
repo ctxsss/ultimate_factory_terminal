@@ -1,5 +1,15 @@
 # Ultimate Factory Terminal
 
+[![GitHub Release](https://img.shields.io/github/v/release/ctxsss/ultimate_factory_terminal?logo=github&color=2563eb)](https://github.com/ctxsss/ultimate_factory_terminal/releases/latest)
+[![CurseForge 下载量](https://img.shields.io/curseforge/dt/1912191?logo=curseforge&label=CurseForge&color=f16436)](https://www.curseforge.com/minecraft/mc-mods/ultimate-factory-terminal)
+[![构建状态](https://github.com/ctxsss/ultimate_factory_terminal/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/ctxsss/ultimate_factory_terminal/actions/workflows/build.yml)
+[![MIT 许可证](https://img.shields.io/badge/License-MIT-64748b)](LICENSE)
+
+[![Minecraft 1.21.1](https://img.shields.io/badge/Minecraft-1.21.1-43853d)](#安装)
+[![NeoForge 21.1.269+](https://img.shields.io/badge/NeoForge-21.1.269%2B-e87524)](https://neoforged.net/)
+[![SFM 4.34.0](https://img.shields.io/badge/SFM-4.34.0-8250df)](https://modrinth.com/mod/super-factory-manager/version/HWz24fIm)
+[![Java 21](https://img.shields.io/badge/Java-21-007396)](#安装)
+
 **用积木编写 Super Factory Manager 程序，随时切回 SFML 源码。**
 
 想让熔炉每秒收到一批矿石？在游戏里拖入一个定时触发器，接上输入和输出积木，选好箱子标签和熔炉朝向，就能让 SFM 执行这条生产线。已有的手写脚本也可以直接打开，边看积木边改代码。
