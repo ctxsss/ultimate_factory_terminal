@@ -211,4 +211,24 @@ class SfmlStructuralEditingTest {
                 ? "OUTPUT TO b" : "");
         assertEquals(1, ((Trigger) removed.blocks().getFirst()).body().size());
     }
+
+    @Test
+    void insertAndEditCommentPreservesSurroundingCode() {
+        var doc = Sfml.parse("EVERY 20 TICKS DO\n    INPUT FROM a\nEND\n");
+        var trigger = (Trigger) doc.blocks().getFirst();
+        var withComment = doc.insertComment(new Container(trigger, Branch.BODY), 0, "中文注释\n第二行");
+        assertTrue(withComment.isSyntaxValid());
+        assertTrue(withComment.render().contains("-- 中文注释\n    -- 第二行\n    INPUT FROM a"));
+
+        var comment = (RawCodeBlock) ((Trigger) withComment.blocks().getFirst()).body().getFirst();
+        assertEquals(COMMENT, comment.reason());
+        var edited = withComment.replaceComment(comment, "已修改");
+        assertTrue(edited.isSyntaxValid());
+        assertTrue(edited.render().contains("-- 已修改"));
+        assertTrue(edited.render().contains("INPUT FROM a"));
+
+        var unsupported = Sfml.parse("EVERY 20 TICKS DO IF (TRUE AND FALSE) THEN FORGET END END");
+        var raw = (RawCodeBlock) ((Trigger) unsupported.blocks().getFirst()).body().getFirst();
+        assertThrows(IllegalArgumentException.class, () -> unsupported.replaceComment(raw, "nope"));
+    }
 }

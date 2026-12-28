@@ -84,10 +84,14 @@ public final class BlockLayout {
                                             Block templateOrNull, double wx, double wy, double maxDistance) {
             DropTarget best = null;
             double bestDist = maxDistance;
+            boolean isCommentTemplate = templateOrNull instanceof RawCodeBlock raw
+                    && raw.reason() == RawCodeBlock.Reason.COMMENT;
             for (DropTarget target : dropTargets) {
                 boolean allowed = draggedOrNull != null
                         ? doc.canMove(draggedOrNull, target.container(), target.index())
-                        : (templateOrNull != null && doc.canInsert(target.container(), target.index(), templateOrNull));
+                        : (templateOrNull != null && (isCommentTemplate
+                        ? doc.isSyntaxValid()
+                        : doc.canInsert(target.container(), target.index(), templateOrNull)));
                 if (!allowed) continue;
                 double dist = target.distanceTo(wx, wy);
                 if (dist < bestDist) {

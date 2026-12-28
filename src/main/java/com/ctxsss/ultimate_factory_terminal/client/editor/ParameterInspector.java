@@ -69,6 +69,16 @@ public final class ParameterInspector {
         int tagMode; // 0=none, 1=WITH TAG, 2=WITHOUT TAG
         final EditBox tagBox;
 
+        LimitEditor(Font font) {
+            this.qtyBox = makeBox(font, 40, "");
+            this.qtyEach = false;
+            this.retainBox = makeBox(font, 40, "");
+            this.retainEach = false;
+            this.resourcesBox = makeSuggestBox(font, 1024, "", SuggestionMode.RESOURCE);
+            this.tagMode = 0;
+            this.tagBox = makeSuggestBox(font, 256, "", SuggestionMode.TAG);
+        }
+
         LimitEditor(Font font, Block.Limit initial) {
             this.qtyBox = makeBox(font, 40, initial.quantity().map(q -> Long.toString(q.amount())).orElse(""));
             this.qtyEach = initial.quantity().map(Block.Quantity::each).orElse(false);
@@ -116,6 +126,7 @@ public final class ParameterInspector {
     private final Font font;
     private final Runnable onClose;
     private final Consumer<Block> onApply;
+    private final Consumer<String> onApplyComment;
     private final Consumer<Block.Conditional> onToggleElse;
     private final Runnable onReturnToNative;
 
@@ -134,6 +145,7 @@ public final class ParameterInspector {
 
     // Shared form state
     private EditBox nameBox;
+    private EditBox commentBox;
     private boolean triggerPulse;
     private EditBox intervalBox;
     private Block.Unit triggerUnit = Block.Unit.TICKS;
@@ -175,10 +187,12 @@ public final class ParameterInspector {
     private int popupX, popupY, popupW, popupH;
 
     public ParameterInspector(Font font, Runnable onClose, Consumer<Block> onApply,
+                              Consumer<String> onApplyComment,
                               Consumer<Block.Conditional> onToggleElse, Runnable onReturnToNative) {
         this.font = font;
         this.onClose = onClose;
         this.onApply = onApply;
+        this.onApplyComment = onApplyComment;
         this.onToggleElse = onToggleElse;
         this.onReturnToNative = onReturnToNative;
     }
@@ -376,8 +390,13 @@ public final class ParameterInspector {
             }
             case Block.Forget forget -> labelsBox = makeSuggestBox(font, 1024,
                     BlockFormCodec.formatLabels(forget.labels()), SuggestionMode.LABEL);
-            case RawCodeBlock ignored -> {
-                // Read-only view.
+            case RawCodeBlock raw -> {
+                if (raw.reason() == RawCodeBlock.Reason.COMMENT) {
+                    String stripped = raw.text().replaceFirst("^--\\s?", "");
+                    commentBox = makeBox(font, 1024, stripped);
+                } else {
+                    commentBox = null;
+                }
             }
         }
     }
@@ -520,7 +539,7 @@ public final class ParameterInspector {
         if (!isOpen()) return;
         int btnW = (width - PAD * 3) / 2;
         int btnY = y + height - 24;
-        if (target instanceof RawCodeBlock) {
+        if (target instanceof RawCodeBlock raw && raw.reason() != RawCodeBlock.Reason.COMMENT) {
             applyOrReturnBtn = Button.builder(Component.translatable("uft.button.back_to_native"),
                     btn -> onReturnToNative.run()).bounds(x + PAD, btnY, btnW, 18).build();
         } else {
@@ -631,7 +650,13 @@ public final class ParameterInspector {
                         elseBtn, cursorY, FIELD_H, true, 0);
             }
             case Block.Forget ignored -> cursorY = addLabeledField("uft.field.forget_labels", labelsBox, cursorY, innerW);
-            case RawCodeBlock ignored -> cursorY += 120;
+            case RawCodeBlock raw -> {
+                if (raw.reason() == RawCodeBlock.Reason.COMMENT && commentBox != null) {
+                    cursorY = addLabeledField("uft.field.comment", commentBox, cursorY, innerW);
+                } else {
+                    cursorY += 120;
+                }
+            }
         }
 
         contentHeight = cursorY + PAD;
@@ -644,8 +669,7 @@ public final class ParameterInspector {
         clampSelectedLimit();
         if (limitEditors.isEmpty()) {
             Button addBtn = Button.builder(Component.translatable("uft.button.add_limit"), btn -> {
-                limitEditors.add(new LimitEditor(font,
-                        new Block.Limit(Optional.of(new Block.Quantity(64, false)), Optional.empty(), Block.Filter.ANY)));
+                limitEditors.add(new LimitEditor(font));
                 selectedLimitIndex = 0;
                 rebuildWidgets(false);
             }).bounds(0, 0, innerW, FIELD_H).build();
@@ -690,8 +714,7 @@ public final class ParameterInspector {
         rx += navBtnW + gap;
 
         Button addBtn = Button.builder(Component.literal("+"), btn -> {
-            limitEditors.add(new LimitEditor(font,
-                    new Block.Limit(Optional.of(new Block.Quantity(64, false)), Optional.empty(), Block.Filter.ANY)));
+            limitEditors.add(new LimitEditor(font));
             selectedLimitIndex = limitEditors.size() - 1;
             rebuildWidgets(false);
         }).bounds(0, 0, addBtnW, 17).build();
@@ -860,6 +883,11 @@ public final class ParameterInspector {
 
     private void submit() {
         try {
+            if (target instanceof RawCodeBlock raw && raw.reason() == RawCodeBlock.Reason.COMMENT && commentBox != null) {
+                errorMessage = null;
+                onApplyComment.accept(commentBox.getValue());
+                return;
+            }
             Block replacement = buildReplacement();
             errorMessage = null;
             onApply.accept(replacement);
@@ -928,14 +956,16 @@ public final class ParameterInspector {
         graphics.renderOutline(x, y, width, height, 0xFF4B5563);
 
         graphics.fill(x + 1, y + 1, x + width - 1, y + HEADER_H, 0xFF252B36);
-        String headerKey = target instanceof RawCodeBlock ? "uft.inspector.raw_title" : "uft.inspector.title";
+        boolean isEditableComment = target instanceof RawCodeBlock r && r.reason() == RawCodeBlock.Reason.COMMENT;
+        String headerKey = (target instanceof RawCodeBlock && !isEditableComment)
+                ? "uft.inspector.raw_title" : "uft.inspector.title";
         graphics.drawString(font, Component.translatable(headerKey), x + PAD, y + 8, 0xFFE5E7EB, false);
 
         int bodyTop = y + HEADER_H;
         int bodyBottom = y + height - FOOTER_H;
         graphics.enableScissor(x + 1, bodyTop, x + width - 1, bodyBottom);
 
-        if (target instanceof RawCodeBlock raw) {
+        if (target instanceof RawCodeBlock raw && !isEditableComment) {
             int tx = x + PAD;
             int ty = bodyTop + 6 - scrollY;
             graphics.drawString(font, Component.translatable("uft.inspector.raw_hint"), tx, ty, 0xFFFFAB91, false);
@@ -976,15 +1006,23 @@ public final class ParameterInspector {
         for (AbstractWidget btn : footerButtons) {
             btn.render(graphics, mx, my, partialTick);
         }
+    }
 
-        if (isSuggestionOpen()) {
-            renderSuggestionPopup(graphics, mx, my);
-        }
+    /** Render the VSCode-style autocomplete popup strictly on the topmost Z layer. */
+    public void renderSuggestionPopupOverlay(GuiGraphics graphics, int mx, int my) {
+        if (!isSuggestionOpen()) return;
+        graphics.flush();
+        graphics.pose().pushPose();
+        graphics.pose().translate(0.0F, 0.0F, 600.0F);
+        renderSuggestionPopup(graphics, mx, my);
+        graphics.flush();
+        graphics.pose().popPose();
     }
 
     private void renderSuggestionPopup(GuiGraphics graphics, int mx, int my) {
         computePopupBounds();
-        graphics.fill(popupX, popupY, popupX + popupW, popupY + popupH, 0xFA1B2029);
+        // Fully opaque dark surface so numbers/widgets underneath never bleed through.
+        graphics.fill(popupX, popupY, popupX + popupW, popupY + popupH, 0xFF141922);
         graphics.renderOutline(popupX, popupY, popupW, popupH, 0xFF3B82F6);
 
         int visible = Math.min(MAX_VISIBLE_SUGGESTIONS, suggestions.size());

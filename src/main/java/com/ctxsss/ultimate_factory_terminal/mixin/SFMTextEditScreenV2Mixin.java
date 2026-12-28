@@ -9,6 +9,8 @@ import ca.teamdman.sfm.client.text_editor.TextEditContext;
 import com.ctxsss.ultimate_factory_terminal.client.NativeEditorBridge;
 import com.ctxsss.ultimate_factory_terminal.client.ProgramEditSource;
 import com.ctxsss.ultimate_factory_terminal.client.editor.BlockEditorScreen;
+import com.ctxsss.ultimate_factory_terminal.client.editor.EditorSettings;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
@@ -32,6 +34,9 @@ public abstract class SFMTextEditScreenV2Mixin extends Screen {
 
     @Unique
     private Button uft$graphicalButton;
+
+    @Unique
+    private boolean uft$autoOpened = false;
 
     @Unique
     private String uft$preservedDraft;
@@ -78,6 +83,17 @@ public abstract class SFMTextEditScreenV2Mixin extends Screen {
                 (java.util.List<net.minecraft.client.gui.components.events.GuiEventListener>) this.children();
         mutableChildren.remove(uft$graphicalButton);
         mutableChildren.add(0, uft$graphicalButton);
+
+        if (!uft$autoOpened && EditorSettings.isDefaultToGraphicalEditor()) {
+            uft$autoOpened = true;
+            Minecraft mc = Minecraft.getInstance();
+            SFMTextEditScreenV2 self = (SFMTextEditScreenV2) (Object) this;
+            mc.tell(() -> {
+                if (mc.screen == self) {
+                    SFMScreenChangeHelpers.setOrPushScreen(new BlockEditorScreen(uft$bridge(source)));
+                }
+            });
+        }
     }
 
     @Unique

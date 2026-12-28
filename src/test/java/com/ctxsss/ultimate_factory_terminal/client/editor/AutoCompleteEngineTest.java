@@ -51,13 +51,17 @@ class AutoCompleteEngineTest {
         Path file = tempDir.resolve("client.properties");
         EditorSettings.load(file);
         assertTrue(EditorSettings.isAutoCompleteEnabled());
+        assertTrue(EditorSettings.isDefaultToGraphicalEditor());
 
         EditorSettings.setAutoCompleteEnabled(false);
+        EditorSettings.setDefaultToGraphicalEditor(false);
         EditorSettings.save(file);
         EditorSettings.load(file);
         assertFalse(EditorSettings.isAutoCompleteEnabled());
+        assertFalse(EditorSettings.isDefaultToGraphicalEditor());
 
-        // Restore default ON state.
+        // Restore default ON states.
         EditorSettings.setAutoCompleteEnabled(true);
+        EditorSettings.setDefaultToGraphicalEditor(true);
     }
 }

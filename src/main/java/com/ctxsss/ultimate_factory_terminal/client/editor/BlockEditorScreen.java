@@ -7,13 +7,17 @@ import com.ctxsss.ultimate_factory_terminal.sfml.Block;
 import com.ctxsss.ultimate_factory_terminal.sfml.RawCodeBlock;
 import com.ctxsss.ultimate_factory_terminal.sfml.Sfml;
 import com.ctxsss.ultimate_factory_terminal.sfml.SfmlDocument;
+import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -39,7 +43,21 @@ public class BlockEditorScreen extends Screen {
     private boolean labelTableOpen = false; // Default OFF per user request.
     private boolean settingsOpen = false;
     private int settingsX, settingsY, settingsW, settingsH;
-    private Button settingsToggleAutoCompleteBtn, settingsDoneBtn;
+    private Button settingsToggleAutoCompleteBtn, settingsToggleDefaultGuiBtn, settingsDoneBtn;
+
+    private boolean importOpen = false;
+    private int importX, importY, importW, importH, importScroll = 0, importSelected = -1;
+    private List<Path> importFiles = List.of();
+    private EditBox importPathBox;
+    private Button importConfirmBtn, importOpenDirBtn, importCancelBtn;
+    private String importError = "";
+
+    private boolean exportOpen = false;
+    private int exportX, exportY, exportW, exportH;
+    private EditBox exportNameBox;
+    private Button exportConfirmBtn, exportOpenDirBtn, exportCancelBtn;
+    private String exportError = "";
+
     private int labelTableScroll = 0;
     private int labelTableX, labelTableY, labelTableH;
     private double zoom = 1.0;
@@ -61,7 +79,7 @@ public class BlockEditorScreen extends Screen {
     private int canvasX, canvasY, canvasW, canvasH;
     private final List<Button> paletteButtons = new ArrayList<>();
     private final List<BlockPaletteTemplate> paletteTemplates = new ArrayList<>();
-    private Button returnBtn, saveBtn, paletteToggleBtn, labelTableToggleBtn, zoomOutBtn, zoomInBtn, fitBtn, settingsBtn;
+    private Button returnBtn, saveBtn, paletteToggleBtn, labelTableToggleBtn, importBtn, exportBtn, zoomOutBtn, zoomInBtn, fitBtn, settingsBtn;
     private Button invalidBackBtn;
 
     public BlockEditorScreen(NativeEditorBridge bridge) {
@@ -90,6 +108,7 @@ public class BlockEditorScreen extends Screen {
                         updateLayoutGeometry();
                     },
                     this::applyParameterEdit,
+                    this::applyCommentEdit,
                     this::toggleElseBranch,
                     () -> returnToNative(firstDiagnosticOffset())
             );
@@ -107,26 +126,26 @@ public class BlockEditorScreen extends Screen {
         paletteButtons.clear();
         paletteTemplates.clear();
 
-        int x = 4;
+        int x = 3;
         int y = 4;
         int h = 18;
-        int retW = Math.min(76, Math.max(54, font.width(Component.translatable("uft.button.back_to_native_short")) + 12));
+        int retW = Math.min(54, Math.max(32, font.width(Component.translatable("uft.button.back_to_native_short")) + 8));
         returnBtn = addRenderableWidget(Button.builder(Component.translatable("uft.button.back_to_native_short"),
                         btn -> returnToNative(-1))
                 .bounds(x, y, retW, h)
                 .tooltip(Tooltip.create(Component.translatable("uft.button.back_to_native.tooltip")))
                 .build());
-        x += retW + 3;
+        x += retW + 2;
 
-        int saveW = Math.min(62, Math.max(46, font.width(Component.translatable("uft.button.save")) + 12));
+        int saveW = Math.min(48, Math.max(32, font.width(Component.translatable("uft.button.save")) + 8));
         saveBtn = addRenderableWidget(Button.builder(Component.translatable("uft.button.save"),
                         btn -> trySave())
                 .bounds(x, y, saveW, h)
                 .tooltip(Tooltip.create(Component.translatable("uft.button.save.tooltip")))
                 .build());
-        x += saveW + 3;
+        x += saveW + 2;
 
-        int palW = Math.min(66, Math.max(48, font.width(Component.translatable("uft.button.palette")) + 12));
+        int palW = Math.min(50, Math.max(32, font.width(Component.translatable("uft.button.palette")) + 8));
         paletteToggleBtn = addRenderableWidget(Button.builder(Component.translatable("uft.button.palette"),
                         btn -> {
                             paletteOpen = !paletteOpen;
@@ -134,12 +153,12 @@ public class BlockEditorScreen extends Screen {
                         })
                 .bounds(x, y, palW, h)
                 .build());
-        x += palW + 3;
+        x += palW + 2;
 
         Component labelBtnText = boundLabels.isEmpty()
                 ? Component.translatable("uft.button.labels")
                 : Component.translatable("uft.button.labels_count", boundLabels.size());
-        int lblW = Math.min(84, Math.max(52, font.width(labelBtnText) + 12));
+        int lblW = Math.min(68, Math.max(32, font.width(labelBtnText) + 8));
         labelTableToggleBtn = addRenderableWidget(Button.builder(labelBtnText,
                         btn -> {
                             labelTableOpen = !labelTableOpen;
@@ -148,23 +167,40 @@ public class BlockEditorScreen extends Screen {
                 .bounds(x, y, lblW, h)
                 .tooltip(Tooltip.create(Component.translatable("uft.button.labels.tooltip")))
                 .build());
-        x += lblW + 6;
+        x += lblW + 2;
+
+        int impW = Math.min(48, Math.max(32, font.width(Component.translatable("uft.button.import")) + 8));
+        importBtn = addRenderableWidget(Button.builder(Component.translatable("uft.button.import"),
+                        btn -> openImportModal())
+                .bounds(x, y, impW, h)
+                .tooltip(Tooltip.create(Component.translatable("uft.button.import.tooltip")))
+                .build());
+        x += impW + 2;
+
+        int expW = Math.min(48, Math.max(32, font.width(Component.translatable("uft.button.export")) + 8));
+        exportBtn = addRenderableWidget(Button.builder(Component.translatable("uft.button.export"),
+                        btn -> openExportModal())
+                .bounds(x, y, expW, h)
+                .tooltip(Tooltip.create(Component.translatable("uft.button.export.tooltip")))
+                .build());
+        x += expW + 3;
 
         zoomOutBtn = addRenderableWidget(Button.builder(Component.literal("-"), btn -> adjustZoom(0.85, canvasX + canvasW / 2.0, canvasY + canvasH / 2.0))
-                .bounds(x, y, 18, h).build());
-        x += 20;
+                .bounds(x, y, 16, h).build());
+        x += 17;
         zoomInBtn = addRenderableWidget(Button.builder(Component.literal("+"), btn -> adjustZoom(1.18, canvasX + canvasW / 2.0, canvasY + canvasH / 2.0))
-                .bounds(x, y, 18, h).build());
-        x += 20;
-        int fitW = Math.min(48, Math.max(36, font.width(Component.translatable("uft.button.fit")) + 10));
+                .bounds(x, y, 16, h).build());
+        x += 17;
+        int fitW = Math.min(42, Math.max(30, font.width(Component.translatable("uft.button.fit")) + 8));
         fitBtn = addRenderableWidget(Button.builder(Component.translatable("uft.button.fit"), btn -> fitView())
                 .bounds(x, y, fitW, h).build());
-        x += fitW + 4;
+        x += fitW + 2;
 
-        int setW = Math.min(54, Math.max(38, font.width(Component.translatable("uft.button.settings")) + 10));
+        int setW = Math.min(46, Math.max(32, font.width(Component.translatable("uft.button.settings")) + 8));
         settingsBtn = addRenderableWidget(Button.builder(Component.translatable("uft.button.settings"), btn -> {
-                    settingsOpen = !settingsOpen;
-                    if (settingsOpen) inspector.closeSuggestions();
+                    boolean next = !settingsOpen;
+                    closeAllModals();
+                    settingsOpen = next;
                     updateSettingsBounds();
                 })
                 .bounds(x, y, setW, h)
@@ -179,10 +215,37 @@ public class BlockEditorScreen extends Screen {
                 })
                 .bounds(0, 0, 180, 20)
                 .build();
+        settingsToggleDefaultGuiBtn = Button.builder(defaultGuiButtonLabel(), btn -> {
+                    boolean next = !EditorSettings.isDefaultToGraphicalEditor();
+                    EditorSettings.setDefaultToGraphicalEditor(next);
+                    btn.setMessage(defaultGuiButtonLabel());
+                })
+                .bounds(0, 0, 180, 20)
+                .build();
         settingsDoneBtn = Button.builder(Component.translatable("uft.button.done"), btn -> settingsOpen = false)
                 .bounds(0, 0, 88, 20)
                 .build();
+
+        importPathBox = new EditBox(font, 0, 0, 220, 18, Component.empty());
+        importPathBox.setMaxLength(1024);
+        importConfirmBtn = Button.builder(Component.translatable("uft.button.import_confirm"), btn -> performImport())
+                .bounds(0, 0, 72, 18).build();
+        importOpenDirBtn = Button.builder(Component.translatable("uft.button.open_folder"), btn -> openProgramsFolder())
+                .bounds(0, 0, 72, 18).build();
+        importCancelBtn = Button.builder(Component.translatable("uft.button.close"), btn -> importOpen = false)
+                .bounds(0, 0, 62, 18).build();
+
+        exportNameBox = new EditBox(font, 0, 0, 220, 18, Component.empty());
+        exportNameBox.setMaxLength(160);
+        exportConfirmBtn = Button.builder(Component.translatable("uft.button.export_confirm"), btn -> performExport())
+                .bounds(0, 0, 72, 18).build();
+        exportOpenDirBtn = Button.builder(Component.translatable("uft.button.open_folder"), btn -> openProgramsFolder())
+                .bounds(0, 0, 72, 18).build();
+        exportCancelBtn = Button.builder(Component.translatable("uft.button.close"), btn -> exportOpen = false)
+                .bounds(0, 0, 62, 18).build();
+
         updateSettingsBounds();
+        updateFileModalBounds();
 
         // Palette buttons (rendered manually so we can support both click-to-add and drag-from-palette).
         int py = TOOLBAR_H + 22;
@@ -204,15 +267,116 @@ public class BlockEditorScreen extends Screen {
         rebuildBlockLayout();
     }
 
+    private void closeAllModals() {
+        settingsOpen = false;
+        importOpen = false;
+        exportOpen = false;
+        inspector.closeSuggestions();
+    }
+
+    private boolean anyModalOpen() {
+        return settingsOpen || importOpen || exportOpen;
+    }
+
+    private Path programsDir() {
+        if (this.minecraft != null && this.minecraft.gameDirectory != null) {
+            return this.minecraft.gameDirectory.toPath().resolve("sfm_programs");
+        }
+        return Path.of("sfm_programs");
+    }
+
+    private void openImportModal() {
+        closeAllModals();
+        importError = "";
+        importScroll = 0;
+        importSelected = -1;
+        Path dir = programsDir();
+        try {
+            SfmlFileIO.ensureDirectory(dir);
+        } catch (IOException ignored) {
+        }
+        importFiles = SfmlFileIO.listImportableFiles(dir);
+        importPathBox.setValue(importFiles.isEmpty() ? "" : importFiles.getFirst().toString());
+        if (!importFiles.isEmpty()) importSelected = 0;
+        importOpen = true;
+        importPathBox.setFocused(true);
+        updateFileModalBounds();
+    }
+
+    private void openExportModal() {
+        closeAllModals();
+        exportError = "";
+        String suggested = "program";
+        for (Block block : document.blocks()) {
+            if (block instanceof Block.Name name && !name.value().isBlank()) {
+                suggested = name.value();
+                break;
+            }
+        }
+        exportNameBox.setValue(suggested);
+        exportOpen = true;
+        exportNameBox.setFocused(true);
+        updateFileModalBounds();
+    }
+
+    private void openProgramsFolder() {
+        Path dir = programsDir();
+        try {
+            SfmlFileIO.ensureDirectory(dir);
+            Util.getPlatform().openFile(dir.toFile());
+        } catch (Exception ex) {
+            String msg = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
+            if (importOpen) importError = msg;
+            if (exportOpen) exportError = msg;
+        }
+    }
+
+    private void performImport() {
+        String rawPath = importPathBox.getValue().trim();
+        if (rawPath.isEmpty()) {
+            importError = Component.translatable("uft.import.empty_path").getString();
+            return;
+        }
+        try {
+            SfmlFileIO.ImportResult result = SfmlFileIO.readForImport(Path.of(rawPath));
+            document = Sfml.parse(result.content());
+            inspector.close();
+            selectedBlock = null;
+            rebuildBlockLayout();
+            fitView();
+            importOpen = false;
+            String key = result.convertedFromTxt() ? "uft.status.imported_txt" : "uft.status.imported_sfm";
+            setStatus(Component.translatable(key, result.fileName()).getString(), 0xFF6EE7B7);
+        } catch (Exception ex) {
+            importError = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
+        }
+    }
+
+    private void performExport() {
+        try {
+            Path target = SfmlFileIO.exportSfml(programsDir(), exportNameBox.getValue(), document.render());
+            exportOpen = false;
+            setStatus(Component.translatable("uft.status.exported", target.getFileName().toString()).getString(), 0xFF6EE7B7);
+        } catch (Exception ex) {
+            exportError = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
+        }
+    }
+
     private Component autoCompleteButtonLabel() {
         boolean on = EditorSettings.isAutoCompleteEnabled();
         return Component.literal(on ? "☑ " : "☐ ")
                 .append(Component.translatable(on ? "uft.settings.autocomplete_on" : "uft.settings.autocomplete_off"));
     }
 
+    private Component defaultGuiButtonLabel() {
+        boolean on = EditorSettings.isDefaultToGraphicalEditor();
+        return Component.literal(on ? "☑ " : "☐ ")
+                .append(Component.translatable(on ? "uft.settings.default_gui_on" : "uft.settings.default_gui_off"));
+    }
+
     private void updateSettingsBounds() {
-        settingsW = Math.min(280, Math.max(200, this.width - 24));
-        settingsH = 112;
+        settingsW = Math.min(290, Math.max(210, this.width - 24));
+        settingsH = 152;
         settingsX = (this.width - settingsW) / 2;
         settingsY = Math.max(TOOLBAR_H + 8, (this.height - settingsH) / 2);
         if (settingsToggleAutoCompleteBtn != null) {
@@ -221,9 +385,63 @@ public class BlockEditorScreen extends Screen {
             settingsToggleAutoCompleteBtn.setWidth(settingsW - 24);
             settingsToggleAutoCompleteBtn.setMessage(autoCompleteButtonLabel());
         }
+        if (settingsToggleDefaultGuiBtn != null) {
+            settingsToggleDefaultGuiBtn.setX(settingsX + 12);
+            settingsToggleDefaultGuiBtn.setY(settingsY + 80);
+            settingsToggleDefaultGuiBtn.setWidth(settingsW - 24);
+            settingsToggleDefaultGuiBtn.setMessage(defaultGuiButtonLabel());
+        }
         if (settingsDoneBtn != null) {
             settingsDoneBtn.setX(settingsX + (settingsW - settingsDoneBtn.getWidth()) / 2);
             settingsDoneBtn.setY(settingsY + settingsH - 28);
+        }
+    }
+
+    private void updateFileModalBounds() {
+        importW = Math.min(340, Math.max(240, this.width - 24));
+        importH = Math.min(200, Math.max(150, this.height - TOOLBAR_H - 16));
+        importX = (this.width - importW) / 2;
+        importY = Math.max(TOOLBAR_H + 6, (this.height - importH) / 2);
+        if (importPathBox != null) {
+            importPathBox.setX(importX + 10);
+            importPathBox.setY(importY + importH - 54);
+            importPathBox.setWidth(importW - 20);
+        }
+        if (importConfirmBtn != null) {
+            int bw = (importW - 28) / 3;
+            int by = importY + importH - 26;
+            importConfirmBtn.setX(importX + 10);
+            importConfirmBtn.setY(by);
+            importConfirmBtn.setWidth(bw);
+            importOpenDirBtn.setX(importX + 14 + bw);
+            importOpenDirBtn.setY(by);
+            importOpenDirBtn.setWidth(bw);
+            importCancelBtn.setX(importX + 18 + bw * 2);
+            importCancelBtn.setY(by);
+            importCancelBtn.setWidth(bw);
+        }
+
+        exportW = Math.min(320, Math.max(220, this.width - 24));
+        exportH = 128;
+        exportX = (this.width - exportW) / 2;
+        exportY = Math.max(TOOLBAR_H + 8, (this.height - exportH) / 2);
+        if (exportNameBox != null) {
+            exportNameBox.setX(exportX + 10);
+            exportNameBox.setY(exportY + 44);
+            exportNameBox.setWidth(exportW - 20);
+        }
+        if (exportConfirmBtn != null) {
+            int bw = (exportW - 28) / 3;
+            int by = exportY + exportH - 26;
+            exportConfirmBtn.setX(exportX + 10);
+            exportConfirmBtn.setY(by);
+            exportConfirmBtn.setWidth(bw);
+            exportOpenDirBtn.setX(exportX + 14 + bw);
+            exportOpenDirBtn.setY(by);
+            exportOpenDirBtn.setWidth(bw);
+            exportCancelBtn.setX(exportX + 18 + bw * 2);
+            exportCancelBtn.setY(by);
+            exportCancelBtn.setWidth(bw);
         }
     }
 
@@ -242,6 +460,7 @@ public class BlockEditorScreen extends Screen {
         inspector.setBounds(this.width - inspW, TOOLBAR_H, inspW, this.height - TOOLBAR_H);
         clampLabelTableScroll();
         updateSettingsBounds();
+        updateFileModalBounds();
         if (invalidBackBtn != null) {
             invalidBackBtn.setX(canvasX + Math.max(8, (canvasW - invalidBackBtn.getWidth()) / 2));
             invalidBackBtn.setY(TOOLBAR_H + 46);
@@ -314,6 +533,23 @@ public class BlockEditorScreen extends Screen {
         return document.diagnostics().isEmpty() ? -1 : document.diagnostics().getFirst().offset();
     }
 
+    private void applyCommentEdit(String newCommentText) {
+        if (!(inspector.target() instanceof RawCodeBlock raw) || raw.reason() != RawCodeBlock.Reason.COMMENT) return;
+        try {
+            int startOffset = document.span(raw).start();
+            SfmlDocument next = document.replaceComment(raw, newCommentText);
+            document = next;
+            Block updated = findNodeByStart(next, startOffset, RawCodeBlock.class);
+            selectedBlock = updated;
+            rebuildBlockLayout();
+            if (updated != null) inspector.refreshDocument(document, updated);
+            else inspector.close();
+            setStatus(Component.translatable("uft.status.updated").getString(), 0xFF6EE7B7);
+        } catch (IllegalArgumentException ex) {
+            inspector.setError(ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage());
+        }
+    }
+
     private void applyParameterEdit(Block replacement) {
         Block target = inspector.target();
         if (target == null) return;
@@ -357,6 +593,15 @@ public class BlockEditorScreen extends Screen {
         try {
             SfmlDocument.Container targetContainer;
             int targetIndex;
+            if (tpl.isComment()) {
+                SfmlDocument.Container stmtContainer = pickStatementContainer();
+                targetContainer = stmtContainer != null ? stmtContainer : SfmlDocument.Container.ROOT;
+                targetIndex = document.children(targetContainer).size();
+                document = document.insertComment(targetContainer, targetIndex, Component.translatable("uft.comment.default").getString());
+                rebuildBlockLayout();
+                setStatus(Component.translatable("uft.status.inserted").getString(), 0xFF6EE7B7);
+                return;
+            }
             if (tpl == BlockPaletteTemplate.NAME) {
                 targetContainer = SfmlDocument.Container.ROOT;
                 targetIndex = 0;
@@ -464,8 +709,17 @@ public class BlockEditorScreen extends Screen {
             inspector.render(graphics, mx, my, partialTick);
         }
 
+        // Autocomplete popup renders strictly above ALL panels, labels, and numbers.
+        if (!anyModalOpen() && inspector.isSuggestionOpen()) {
+            inspector.renderSuggestionPopupOverlay(graphics, mx, my);
+        }
+
         if (settingsOpen) {
             renderSettingsModal(graphics, mx, my, partialTick);
+        } else if (importOpen) {
+            renderImportModal(graphics, mx, my, partialTick);
+        } else if (exportOpen) {
+            renderExportModal(graphics, mx, my, partialTick);
         }
 
         // Drag ghost preview
@@ -494,18 +748,99 @@ public class BlockEditorScreen extends Screen {
     }
 
     private void renderSettingsModal(GuiGraphics graphics, int mx, int my, float partialTick) {
+        graphics.flush();
+        graphics.pose().pushPose();
+        graphics.pose().translate(0.0F, 0.0F, 700.0F);
         graphics.fill(0, 0, this.width, this.height, 0x88000000);
-        graphics.fill(settingsX, settingsY, settingsX + settingsW, settingsY + settingsH, 0xFA1F252F);
+        graphics.fill(settingsX, settingsY, settingsX + settingsW, settingsY + settingsH, 0xFF1F252F);
         graphics.renderOutline(settingsX, settingsY, settingsW, settingsH, 0xFF60A5FA);
 
         graphics.fill(settingsX + 1, settingsY + 1, settingsX + settingsW - 1, settingsY + 24, 0xFF28303E);
         graphics.drawString(font, Component.translatable("uft.settings.title"), settingsX + 10, settingsY + 8, 0xFFFFFFFF, false);
         graphics.drawString(font, Component.translatable("uft.settings.autocomplete_label"), settingsX + 12, settingsY + 30, 0xFFCBD5E1, false);
         settingsToggleAutoCompleteBtn.render(graphics, mx, my, partialTick);
+        graphics.drawString(font, Component.translatable("uft.settings.default_gui_label"), settingsX + 12, settingsY + 68, 0xFFCBD5E1, false);
+        settingsToggleDefaultGuiBtn.render(graphics, mx, my, partialTick);
         graphics.drawString(font, font.plainSubstrByWidth(
                 Component.translatable("uft.settings.local_only_hint").getString(), settingsW - 24),
-                settingsX + 12, settingsY + 67, 0xFF94A3B8, false);
+                settingsX + 12, settingsY + 106, 0xFF94A3B8, false);
         settingsDoneBtn.render(graphics, mx, my, partialTick);
+        graphics.flush();
+        graphics.pose().popPose();
+    }
+
+    private void renderImportModal(GuiGraphics graphics, int mx, int my, float partialTick) {
+        graphics.flush();
+        graphics.pose().pushPose();
+        graphics.pose().translate(0.0F, 0.0F, 700.0F);
+        graphics.fill(0, 0, this.width, this.height, 0x88000000);
+        graphics.fill(importX, importY, importX + importW, importY + importH, 0xFF1F252F);
+        graphics.renderOutline(importX, importY, importW, importH, 0xFF60A5FA);
+
+        graphics.fill(importX + 1, importY + 1, importX + importW - 1, importY + 24, 0xFF28303E);
+        graphics.drawString(font, Component.translatable("uft.import.title"), importX + 10, importY + 8, 0xFFFFFFFF, false);
+
+        int listTop = importY + 28;
+        int listBottom = importY + importH - 70;
+        graphics.fill(importX + 10, listTop, importX + importW - 10, listBottom, 0xFF151921);
+        graphics.renderOutline(importX + 10, listTop, importW - 20, Math.max(20, listBottom - listTop), 0xFF3B4252);
+        graphics.enableScissor(importX + 11, listTop + 1, importX + importW - 11, listBottom - 1);
+        if (importFiles.isEmpty()) {
+            graphics.drawString(font, Component.translatable("uft.import.no_files"), importX + 16, listTop + 8, 0xFF94A3B8, false);
+        } else {
+            int ry = listTop + 3 - importScroll;
+            for (int i = 0; i < importFiles.size(); i++) {
+                String name = importFiles.get(i).getFileName().toString();
+                if (ry + 16 >= listTop && ry <= listBottom) {
+                    boolean selected = i == importSelected;
+                    if (selected) {
+                        graphics.fill(importX + 11, ry, importX + importW - 11, ry + 15, 0xFF2563EB);
+                    }
+                    graphics.drawString(font, font.plainSubstrByWidth(name, importW - 30),
+                            importX + 16, ry + 3, selected ? 0xFFFFFFFF : 0xFFE2E8F0, false);
+                }
+                ry += 16;
+            }
+        }
+        graphics.disableScissor();
+
+        graphics.drawString(font, Component.translatable("uft.import.path_label"), importX + 10, importY + importH - 66, 0xFFCBD5E1, false);
+        importPathBox.render(graphics, mx, my, partialTick);
+        if (!importError.isEmpty()) {
+            graphics.drawString(font, font.plainSubstrByWidth(importError, importW - 20),
+                    importX + 10, importY + importH - 36, 0xFFFF6B6B, false);
+        }
+        importConfirmBtn.render(graphics, mx, my, partialTick);
+        importOpenDirBtn.render(graphics, mx, my, partialTick);
+        importCancelBtn.render(graphics, mx, my, partialTick);
+        graphics.flush();
+        graphics.pose().popPose();
+    }
+
+    private void renderExportModal(GuiGraphics graphics, int mx, int my, float partialTick) {
+        graphics.flush();
+        graphics.pose().pushPose();
+        graphics.pose().translate(0.0F, 0.0F, 700.0F);
+        graphics.fill(0, 0, this.width, this.height, 0x88000000);
+        graphics.fill(exportX, exportY, exportX + exportW, exportY + exportH, 0xFF1F252F);
+        graphics.renderOutline(exportX, exportY, exportW, exportH, 0xFF60A5FA);
+
+        graphics.fill(exportX + 1, exportY + 1, exportX + exportW - 1, exportY + 24, 0xFF28303E);
+        graphics.drawString(font, Component.translatable("uft.export.title"), exportX + 10, exportY + 8, 0xFFFFFFFF, false);
+        graphics.drawString(font, Component.translatable("uft.export.filename_label"), exportX + 10, exportY + 32, 0xFFCBD5E1, false);
+        exportNameBox.render(graphics, mx, my, partialTick);
+        String preview = "sfm_programs/" + SfmlFileIO.sanitizeSfmFileName(exportNameBox.getValue());
+        graphics.drawString(font, font.plainSubstrByWidth(preview, exportW - 20),
+                exportX + 10, exportY + 67, 0xFF93C5FD, false);
+        if (!exportError.isEmpty()) {
+            graphics.drawString(font, font.plainSubstrByWidth(exportError, exportW - 20),
+                    exportX + 10, exportY + 82, 0xFFFF6B6B, false);
+        }
+        exportConfirmBtn.render(graphics, mx, my, partialTick);
+        exportOpenDirBtn.render(graphics, mx, my, partialTick);
+        exportCancelBtn.render(graphics, mx, my, partialTick);
+        graphics.flush();
+        graphics.pose().popPose();
     }
 
     private void renderToolbar(GuiGraphics graphics) {
@@ -745,11 +1080,53 @@ public class BlockEditorScreen extends Screen {
     public boolean mouseClicked(double mx, double my, int button) {
         if (settingsOpen) {
             if (settingsToggleAutoCompleteBtn.mouseClicked(mx, my, button)
+                    || settingsToggleDefaultGuiBtn.mouseClicked(mx, my, button)
                     || settingsDoneBtn.mouseClicked(mx, my, button)) {
                 return true;
             }
             if (mx < settingsX || mx >= settingsX + settingsW || my < settingsY || my >= settingsY + settingsH) {
                 settingsOpen = false;
+            }
+            return true;
+        }
+        if (importOpen) {
+            if (importConfirmBtn.mouseClicked(mx, my, button)
+                    || importOpenDirBtn.mouseClicked(mx, my, button)
+                    || importCancelBtn.mouseClicked(mx, my, button)) {
+                return true;
+            }
+            if (importPathBox.mouseClicked(mx, my, button)) {
+                importPathBox.setFocused(true);
+                return true;
+            }
+            int listTop = importY + 28;
+            int listBottom = importY + importH - 70;
+            if (mx >= importX + 10 && mx < importX + importW - 10 && my >= listTop && my < listBottom) {
+                int idx = (int) ((my - (listTop + 3) + importScroll) / 16);
+                if (idx >= 0 && idx < importFiles.size()) {
+                    importSelected = idx;
+                    importPathBox.setValue(importFiles.get(idx).toString());
+                    importError = "";
+                }
+                return true;
+            }
+            if (mx < importX || mx >= importX + importW || my < importY || my >= importY + importH) {
+                importOpen = false;
+            }
+            return true;
+        }
+        if (exportOpen) {
+            if (exportConfirmBtn.mouseClicked(mx, my, button)
+                    || exportOpenDirBtn.mouseClicked(mx, my, button)
+                    || exportCancelBtn.mouseClicked(mx, my, button)) {
+                return true;
+            }
+            if (exportNameBox.mouseClicked(mx, my, button)) {
+                exportNameBox.setFocused(true);
+                return true;
+            }
+            if (mx < exportX || mx >= exportX + exportW || my < exportY || my >= exportY + exportH) {
+                exportOpen = false;
             }
             return true;
         }
@@ -847,7 +1224,9 @@ public class BlockEditorScreen extends Screen {
         if (hit.rawReadOnly()) {
             inspector.open(document, hit.block());
             updateLayoutGeometry();
-            setStatus(Component.translatable("uft.status.raw_readonly").getString(), 0xFFFFAB91);
+            if (!(hit.block() instanceof RawCodeBlock raw && raw.reason() == RawCodeBlock.Reason.COMMENT)) {
+                setStatus(Component.translatable("uft.status.raw_readonly").getString(), 0xFFFFAB91);
+            }
             return true;
         }
 
@@ -892,7 +1271,12 @@ public class BlockEditorScreen extends Screen {
             activeDropTarget = null;
             if (drop != null) {
                 try {
-                    document = document.insert(drop.container(), drop.index(), tpl.createDefault());
+                    if (tpl.isComment()) {
+                        document = document.insertComment(drop.container(), drop.index(),
+                                Component.translatable("uft.comment.default").getString());
+                    } else {
+                        document = document.insert(drop.container(), drop.index(), tpl.createDefault());
+                    }
                     rebuildBlockLayout();
                     setStatus(Component.translatable("uft.status.inserted").getString(), 0xFF6EE7B7);
                 } catch (IllegalArgumentException ex) {
@@ -935,7 +1319,12 @@ public class BlockEditorScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double scrollX, double scrollY) {
-        if (settingsOpen) {
+        if (importOpen) {
+            int maxScroll = Math.max(0, importFiles.size() * 16 - Math.max(20, importH - 98));
+            importScroll = Math.max(0, Math.min(maxScroll, importScroll - (int) Math.round(scrollY * 16)));
+            return true;
+        }
+        if (anyModalOpen()) {
             return true;
         }
         if (inspector.isOpen() && inspector.mouseScrolled(mx, my, scrollY)) {
@@ -983,8 +1372,8 @@ public class BlockEditorScreen extends Screen {
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
-            if (settingsOpen) {
-                settingsOpen = false;
+            if (anyModalOpen()) {
+                closeAllModals();
                 return true;
             }
             if (inspector.isSuggestionOpen()) {
@@ -1002,6 +1391,20 @@ public class BlockEditorScreen extends Screen {
         if (settingsOpen) {
             return true;
         }
+        if (importOpen) {
+            if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
+                performImport();
+                return true;
+            }
+            return importPathBox.keyPressed(keyCode, scanCode, modifiers);
+        }
+        if (exportOpen) {
+            if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
+                performExport();
+                return true;
+            }
+            return exportNameBox.keyPressed(keyCode, scanCode, modifiers);
+        }
         if (inspector.isOpen() && inspector.hasFocusedInput()) {
             return inspector.keyPressed(keyCode, scanCode, modifiers);
         }
@@ -1012,6 +1415,12 @@ public class BlockEditorScreen extends Screen {
     public boolean charTyped(char codePoint, int modifiers) {
         if (settingsOpen) {
             return true;
+        }
+        if (importOpen) {
+            return importPathBox.charTyped(codePoint, modifiers);
+        }
+        if (exportOpen) {
+            return exportNameBox.charTyped(codePoint, modifiers);
         }
         if (inspector.isOpen() && inspector.hasFocusedInput()) {
             return inspector.charTyped(codePoint, modifiers);

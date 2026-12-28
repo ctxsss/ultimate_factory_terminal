@@ -241,6 +241,62 @@ public final class SfmlDocument {
         return parsed;
     }
 
+    /** Insert a line comment block (each line prefixed with "-- ") without altering unmodified source. */
+    public SfmlDocument insertComment(Container parent, int index, String commentText) {
+        requireValidEditableDocument();
+        Objects.requireNonNull(parent);
+        String formatted = formatCommentLines(commentText, dominantLineEnding(), childIndent(parent));
+        List<Block> siblings = children(parent);
+        if (index < 0 || index > siblings.size())
+            throw new IllegalArgumentException("Insert index out of bounds: " + index);
+        int effectiveIndex = adjustForBom(parent, index, siblings);
+        String eol = dominantLineEnding();
+        String indent = childIndent(parent);
+        TextEdit edit = buildInsertionEdit(parent, effectiveIndex, siblings, formatted, indent, eol);
+        String edited = applyEdits(List.of(edit));
+        SfmlDocument parsed = Sfml.parse(edited);
+        if (!parsed.isSyntaxValid())
+            throw new IllegalArgumentException("Inserted comment produced invalid SFML: " + parsed.diagnostics());
+        return parsed;
+    }
+
+    /** Edit the text of an existing standalone COMMENT RawCodeBlock while preserving surrounding source. */
+    public SfmlDocument replaceComment(RawCodeBlock target, String newCommentText) {
+        requireValidEditableDocument();
+        Objects.requireNonNull(target);
+        if (target.reason() != RawCodeBlock.Reason.COMMENT)
+            throw new IllegalArgumentException("Only COMMENT raw blocks can be edited with replaceComment");
+        Span original = span(target);
+        String formatted = formatCommentLines(newCommentText, dominantLineEnding(), indentationOf(original.start()));
+        // Single-line comment must never swallow a following token on the same line.
+        if (original.end() < source.length() && !isNewline(source.charAt(original.end()))) {
+            formatted = formatted + dominantLineEnding();
+        }
+        String edited = applyEdits(List.of(new TextEdit(original.start(), original.end(), formatted)));
+        SfmlDocument parsed = Sfml.parse(edited);
+        if (!parsed.isSyntaxValid())
+            throw new IllegalArgumentException("Edited comment produced invalid SFML: " + parsed.diagnostics());
+        return parsed;
+    }
+
+    private static String formatCommentLines(String raw, String eol, String indent) {
+        String safe = raw == null ? "" : raw.replace("\r\n", "\n").replace('\r', '\n');
+        String[] lines = safe.split("\n", -1);
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < lines.length; i++) {
+            if (i > 0) out.append(eol).append(indent);
+            String line = lines[i];
+            if (line.startsWith("--")) {
+                out.append(line);
+            } else if (line.isEmpty()) {
+                out.append("--");
+            } else {
+                out.append("-- ").append(line);
+            }
+        }
+        return out.toString();
+    }
+
     /**
      * Remove an editable block (without embedded RawCodeBlocks) while preserving all other
      * source intervals, comments, and RawCodeBlocks verbatim.

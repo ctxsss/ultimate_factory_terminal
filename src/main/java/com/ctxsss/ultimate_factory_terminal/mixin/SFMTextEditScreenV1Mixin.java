@@ -8,6 +8,8 @@ import com.ctxsss.ultimate_factory_terminal.client.NativeEditorBridge;
 import com.ctxsss.ultimate_factory_terminal.client.ProgramEditSource;
 import com.ctxsss.ultimate_factory_terminal.client.V1CursorAccess;
 import com.ctxsss.ultimate_factory_terminal.client.editor.BlockEditorScreen;
+import com.ctxsss.ultimate_factory_terminal.client.editor.EditorSettings;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.MultiLineEditBox;
 import net.minecraft.client.gui.components.Tooltip;
@@ -24,6 +26,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class SFMTextEditScreenV1Mixin extends Screen {
     @Unique
     private Button uft$graphicalButton;
+
+    @Unique
+    private boolean uft$autoOpened = false;
 
     protected SFMTextEditScreenV1Mixin(Component title) {
         super(title);
@@ -78,6 +83,16 @@ public abstract class SFMTextEditScreenV1Mixin extends Screen {
         java.util.List<GuiEventListener> mutableChildren = (java.util.List<GuiEventListener>) this.children();
         mutableChildren.remove(uft$graphicalButton);
         mutableChildren.add(0, uft$graphicalButton);
+
+        if (!uft$autoOpened && EditorSettings.isDefaultToGraphicalEditor()) {
+            uft$autoOpened = true;
+            Minecraft mc = Minecraft.getInstance();
+            mc.tell(() -> {
+                if (mc.screen == self) {
+                    SFMScreenChangeHelpers.setOrPushScreen(new BlockEditorScreen(uft$bridge(self, source)));
+                }
+            });
+        }
     }
 
     @Unique

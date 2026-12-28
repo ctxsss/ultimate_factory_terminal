@@ -13,7 +13,8 @@ public enum BlockPaletteTemplate {
     INPUT("uft.palette.input", 0xFF2D6CB4),
     OUTPUT("uft.palette.output", 0xFF6B4CA5),
     CONDITIONAL("uft.palette.conditional", 0xFF8E7A20),
-    FORGET("uft.palette.forget", 0xFF5B6472);
+    FORGET("uft.palette.forget", 0xFF5B6472),
+    COMMENT("uft.palette.comment", 0xFF3E6B56);
 
     private final String translationKey;
     private final int color;
@@ -39,7 +40,13 @@ public enum BlockPaletteTemplate {
                     Optional.empty()
             );
             case FORGET -> new Block.Forget(List.of());
+            case COMMENT -> new com.ctxsss.ultimate_factory_terminal.sfml.RawCodeBlock(
+                    "-- 注释", com.ctxsss.ultimate_factory_terminal.sfml.RawCodeBlock.Reason.COMMENT);
         };
+    }
+
+    public boolean isComment() {
+        return this == COMMENT;
     }
 
     public boolean isRootLevel() {
