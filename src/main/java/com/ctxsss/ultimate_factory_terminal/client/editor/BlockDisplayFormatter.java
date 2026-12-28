@@ -19,10 +19,15 @@ public final class BlockDisplayFormatter {
             };
             case Block.Trigger trigger -> switch (trigger.event()) {
                 case Block.Timer timer -> new String[]{
-                        Component.translatable("uft.block.trigger.timer",
-                                timer.interval(),
-                                Component.translatable(timer.unit() == Block.Unit.SECONDS
-                                        ? "uft.unit.seconds" : "uft.unit.ticks")).getString(),
+                        Component.translatable(timer.offset() > 0
+                                ? "uft.block.trigger.timer_offset" : "uft.block.trigger.timer",
+                                timer.offset() > 0
+                                        ? new Object[]{timer.interval(), timer.offset(),
+                                        Component.translatable(timer.unit() == Block.Unit.SECONDS
+                                                ? "uft.unit.seconds" : "uft.unit.ticks")}
+                                        : new Object[]{timer.interval(),
+                                        Component.translatable(timer.unit() == Block.Unit.SECONDS
+                                                ? "uft.unit.seconds" : "uft.unit.ticks")}).getString(),
                         ""
                 };
                 case Block.Pulse ignored -> new String[]{

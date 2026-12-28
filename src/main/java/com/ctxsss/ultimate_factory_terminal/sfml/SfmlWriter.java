@@ -46,7 +46,9 @@ final class SfmlWriter {
             case RawCodeBlock raw -> raw.text();
             case Name name -> "NAME " + quote(name.value());
             case Trigger trigger -> switch (trigger.event()) {
-                case Timer timer -> "EVERY " + timer.interval() + " " + timer.unit() + " DO";
+                case Timer timer -> timer.offset() > 0
+                        ? "EVERY " + timer.interval() + " + " + timer.offset() + " " + timer.unit() + " DO"
+                        : "EVERY " + timer.interval() + " " + timer.unit() + " DO";
                 case Pulse ignored -> "EVERY REDSTONE PULSE DO";
             };
             case Conditional branch -> {

@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.StringJoiner;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 /** Scrollable parameter editor side panel with limit selector and unified VSCode-style autocomplete. */
@@ -127,6 +128,9 @@ public final class ParameterInspector {
     private final Runnable onClose;
     private final Consumer<Block> onApply;
     private final Consumer<String> onApplyComment;
+    private final Consumer<RawCodeBlock> onDeleteComment;
+    private final BiConsumer<Block.Trigger, Integer> onOverclock;
+    private final Consumer<Block.Trigger> onCollapseOverclock;
     private final Consumer<Block.Conditional> onToggleElse;
     private final Runnable onReturnToNative;
 
@@ -148,6 +152,7 @@ public final class ParameterInspector {
     private EditBox commentBox;
     private boolean triggerPulse;
     private EditBox intervalBox;
+    private EditBox offsetBox;
     private Block.Unit triggerUnit = Block.Unit.TICKS;
 
     private Block.Direction transferDirection = Block.Direction.INPUT;
@@ -187,12 +192,17 @@ public final class ParameterInspector {
     private int popupX, popupY, popupW, popupH;
 
     public ParameterInspector(Font font, Runnable onClose, Consumer<Block> onApply,
-                              Consumer<String> onApplyComment,
+                              Consumer<String> onApplyComment, Consumer<RawCodeBlock> onDeleteComment,
+                              BiConsumer<Block.Trigger, Integer> onOverclock,
+                              Consumer<Block.Trigger> onCollapseOverclock,
                               Consumer<Block.Conditional> onToggleElse, Runnable onReturnToNative) {
         this.font = font;
         this.onClose = onClose;
         this.onApply = onApply;
         this.onApplyComment = onApplyComment;
+        this.onDeleteComment = onDeleteComment;
+        this.onOverclock = onOverclock;
+        this.onCollapseOverclock = onCollapseOverclock;
         this.onToggleElse = onToggleElse;
         this.onReturnToNative = onReturnToNative;
     }
@@ -351,10 +361,12 @@ public final class ParameterInspector {
                 if (trigger.event() instanceof Block.Timer timer) {
                     triggerPulse = false;
                     intervalBox = makeBox(font, 16, Integer.toString(timer.interval()));
+                    offsetBox = makeBox(font, 16, Integer.toString(timer.offset()));
                     triggerUnit = timer.unit();
                 } else {
                     triggerPulse = true;
                     intervalBox = makeBox(font, 16, "20");
+                    offsetBox = makeBox(font, 16, "0");
                     triggerUnit = Block.Unit.TICKS;
                 }
             }
@@ -564,7 +576,7 @@ public final class ParameterInspector {
 
         switch (target) {
             case Block.Name ignored -> cursorY = addLabeledField("uft.field.name", nameBox, cursorY, innerW);
-            case Block.Trigger ignored -> {
+            case Block.Trigger trigger -> {
                 Component modeLabel = Component.translatable(triggerPulse
                         ? "uft.field.trigger.mode_pulse" : "uft.field.trigger.mode_timer");
                 Button modeBtn = Button.builder(modeLabel, btn -> {
@@ -574,7 +586,10 @@ public final class ParameterInspector {
                 cursorY = addLabeledField("uft.field.trigger.mode", modeBtn, cursorY, innerW);
 
                 if (!triggerPulse) {
-                    cursorY = addLabeledField("uft.field.trigger.interval", intervalBox, cursorY, innerW);
+                    int half = (innerW - 4) / 2;
+                    intervalBox.setWidth(half);
+                    offsetBox.setWidth(half);
+                    cursorY = addPair("uft.field.trigger.interval_offset", intervalBox, offsetBox, cursorY, half);
                     Component unitLabel = Component.translatable(triggerUnit == Block.Unit.SECONDS
                             ? "uft.unit.seconds" : "uft.unit.ticks");
                     Button unitBtn = Button.builder(unitLabel, btn -> {
@@ -582,6 +597,34 @@ public final class ParameterInspector {
                         rebuildWidgets(false);
                     }).bounds(0, 0, innerW, FIELD_H).build();
                     cursorY = addLabeledField("uft.field.trigger.unit", unitBtn, cursorY, innerW);
+                }
+
+                // Pure-SFM overclock mode: staggered EVERY 20 + k TICKS DO (no server changes needed!)
+                cursorY += 4;
+                int[] steps = {1, 2, 4, 5, 10};
+                int cols = 3;
+                int gap = 2;
+                int chipW = Math.max(42, (innerW - gap * (cols - 1)) / cols);
+                cursorY += font.lineHeight + 2;
+                for (int i = 0; i < steps.length; i++) {
+                    final int step = steps[i];
+                    int col = i % cols;
+                    int row = i / cols;
+                    String label = step + "t(" + (20 / step) + "×)";
+                    Button btn = Button.builder(Component.literal(label), b -> onOverclock.accept(trigger, step))
+                            .bounds(0, 0, chipW, 16).build();
+                    rows.add(new FieldRow(i == 0 ? Component.translatable("uft.field.overclock").getString() : null,
+                            btn, cursorY + row * 18, 16, false, col * (chipW + gap)));
+                }
+                cursorY += ((steps.length + cols - 1) / cols) * 18 + ROW_GAP;
+
+                int groupCount = document == null ? 0 : document.countStaggeredGroup(trigger);
+                if (groupCount > 1) {
+                    Button collapseBtn = Button.builder(
+                            Component.translatable("uft.button.overclock_collapse", groupCount),
+                            b -> onCollapseOverclock.accept(trigger))
+                            .bounds(0, 0, innerW, 17).build();
+                    cursorY = addRow(null, collapseBtn, cursorY, 17, true, 0);
                 }
             }
             case Block.Transfer ignored -> {
@@ -653,6 +696,10 @@ public final class ParameterInspector {
             case RawCodeBlock raw -> {
                 if (raw.reason() == RawCodeBlock.Reason.COMMENT && commentBox != null) {
                     cursorY = addLabeledField("uft.field.comment", commentBox, cursorY, innerW);
+                    Button delBtn = Button.builder(Component.translatable("uft.button.delete_comment"),
+                            b -> onDeleteComment.accept(raw))
+                            .bounds(0, 0, innerW, FIELD_H).build();
+                    cursorY = addRow(null, delBtn, cursorY, FIELD_H, true, 0);
                 } else {
                     cursorY += 120;
                 }
@@ -906,7 +953,10 @@ public final class ParameterInspector {
             case Block.Trigger trigger -> {
                 Block.Event event = triggerPulse
                         ? Block.Pulse.REDSTONE
-                        : new Block.Timer(BlockFormCodec.parseNonNegativeInt(intervalBox.getValue(), "interval"), triggerUnit);
+                        : new Block.Timer(
+                        BlockFormCodec.parseNonNegativeInt(intervalBox.getValue(), "interval"),
+                        triggerUnit,
+                        BlockFormCodec.parseNonNegativeInt(offsetBox.getValue(), "offset"));
                 yield new Block.Trigger(event, trigger.body());
             }
             case Block.Transfer ignored -> {

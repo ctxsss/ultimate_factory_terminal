@@ -279,6 +279,118 @@ public final class SfmlDocument {
         return parsed;
     }
 
+    /** Remove a standalone COMMENT RawCodeBlock while preserving all other source intervals. */
+    public SfmlDocument removeComment(RawCodeBlock target) {
+        requireValidEditableDocument();
+        Objects.requireNonNull(target);
+        if (!spans.containsKey(target))
+            throw new IllegalArgumentException("Block does not belong to this snapshot");
+        if (target.reason() != RawCodeBlock.Reason.COMMENT)
+            throw new IllegalArgumentException("Only COMMENT raw blocks can be removed");
+        TextEdit edit = buildRemovalEdit(target);
+        String edited = applyEdits(List.of(edit));
+        SfmlDocument parsed = Sfml.parse(edited);
+        if (!parsed.isSyntaxValid())
+            throw new IllegalArgumentException("Removing comment produced invalid SFML: " + parsed.diagnostics());
+        return parsed;
+    }
+
+    /**
+     * Expand a trigger into staggered SFM-legal "EVERY 20 + k TICKS DO" triggers so a vanilla
+     * SFM 4.34.0 server (default min interval 20 ticks) executes the body every stepTicks.
+     * Preserves the inner body text verbatim and rejects expansion if it would exceed maxLength.
+     */
+    public SfmlDocument overclockTrigger(Trigger target, int stepTicks, int maxLength) {
+        requireValidEditableDocument();
+        Objects.requireNonNull(target);
+        requireOwned(target);
+        if (stepTicks <= 0 || stepTicks >= 20 || 20 % stepTicks != 0) {
+            throw new IllegalArgumentException("Step ticks must divide 20 evenly (1, 2, 4, 5, 10)");
+        }
+        Span targetSpan = span(target);
+        ContainerBounds b = requireBounds(target);
+        String eol = dominantLineEnding();
+        String indent = indentationOf(targetSpan.start());
+        String bodyText = source.substring(b.bodyStart(), b.bodyEnd());
+        String endText = source.substring(b.endTokenStart(), targetSpan.end());
+
+        StringBuilder expanded = new StringBuilder();
+        for (int offset = 0; offset < 20; offset += stepTicks) {
+            if (offset > 0) expanded.append(eol).append(indent);
+            expanded.append("EVERY 20");
+            if (offset > 0) expanded.append(" + ").append(offset);
+            expanded.append(" TICKS DO").append(bodyText).append(endText);
+        }
+
+        String edited = applyEdits(List.of(new TextEdit(targetSpan.start(), targetSpan.end(), expanded.toString())));
+        if (edited.length() > maxLength) {
+            throw new IllegalArgumentException("Overclocked program too long: " + edited.length() + "/" + maxLength);
+        }
+        SfmlDocument parsed = Sfml.parse(edited);
+        if (!parsed.isSyntaxValid()) {
+            throw new IllegalArgumentException("Overclock expansion produced invalid SFML: " + parsed.diagnostics());
+        }
+        return parsed;
+    }
+
+    /**
+     * Collapse contiguous staggered "EVERY 20 (+ k) TICKS DO" triggers sharing the exact same
+     * body back into a single "EVERY 20 TICKS DO" trigger.
+     */
+    public SfmlDocument collapseOverclockGroup(Trigger target) {
+        requireValidEditableDocument();
+        Objects.requireNonNull(target);
+        requireOwned(target);
+        if (!(target.event() instanceof Timer timer) || timer.interval() != 20 || timer.unit() != Unit.TICKS) {
+            throw new IllegalArgumentException("Target is not a 20-tick trigger");
+        }
+        int idx = indexInParent(target);
+        int startIdx = idx;
+        int endIdx = idx;
+        while (startIdx > 0 && isSameStaggeredGroupMember(blocks.get(startIdx - 1), target)) {
+            startIdx--;
+        }
+        while (endIdx + 1 < blocks.size() && isSameStaggeredGroupMember(blocks.get(endIdx + 1), target)) {
+            endIdx++;
+        }
+        if (startIdx == endIdx) {
+            return this;
+        }
+        Span firstSpan = span(blocks.get(startIdx));
+        Span lastSpan = span(blocks.get(endIdx));
+        ContainerBounds b = requireBounds(target);
+        String bodyText = source.substring(b.bodyStart(), b.bodyEnd());
+        String endText = source.substring(b.endTokenStart(), span(target).end());
+        String collapsed = "EVERY 20 TICKS DO" + bodyText + endText;
+        String edited = applyEdits(List.of(new TextEdit(firstSpan.start(), lastSpan.end(), collapsed)));
+        SfmlDocument parsed = Sfml.parse(edited);
+        if (!parsed.isSyntaxValid()) {
+            throw new IllegalArgumentException("Collapse overclock produced invalid SFML: " + parsed.diagnostics());
+        }
+        return parsed;
+    }
+
+    public int countStaggeredGroup(Trigger target) {
+        if (!isSyntaxValid() || !spans.containsKey(target)) return 0;
+        if (!(target.event() instanceof Timer timer) || timer.interval() != 20 || timer.unit() != Unit.TICKS) {
+            return 0;
+        }
+        int idx = indexInParent(target);
+        int startIdx = idx;
+        int endIdx = idx;
+        while (startIdx > 0 && isSameStaggeredGroupMember(blocks.get(startIdx - 1), target)) startIdx--;
+        while (endIdx + 1 < blocks.size() && isSameStaggeredGroupMember(blocks.get(endIdx + 1), target)) endIdx++;
+        return endIdx - startIdx + 1;
+    }
+
+    private static boolean isSameStaggeredGroupMember(Block candidate, Trigger target) {
+        return candidate instanceof Trigger t
+                && t.event() instanceof Timer ct
+                && ct.interval() == 20
+                && ct.unit() == Unit.TICKS
+                && t.body().equals(target.body());
+    }
+
     private static String formatCommentLines(String raw, String eol, String indent) {
         String safe = raw == null ? "" : raw.replace("\r\n", "\n").replace('\r', '\n');
         String[] lines = safe.split("\n", -1);

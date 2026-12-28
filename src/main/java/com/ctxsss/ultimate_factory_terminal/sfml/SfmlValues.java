@@ -19,10 +19,23 @@ final class SfmlValues {
     }
 
     static Timer timer(IntervalContext interval) {
-        if (!(interval instanceof IntervalSpaceContext time) || time.GLOBAL() != null || time.PLUS() != null)
+        if (!(interval instanceof IntervalSpaceContext time) || time.GLOBAL() != null)
             throw new Unsupported();
-        int count = time.NUMBER().isEmpty() ? 1 : Integer.parseInt(time.NUMBER(0).getText());
-        return new Timer(count, time.SECOND() != null || time.SECONDS() != null ? Unit.SECONDS : Unit.TICKS);
+        int count;
+        int offset = 0;
+        if (time.PLUS() != null) {
+            boolean hasBase = time.NUMBER().size() >= 2
+                    || (!time.NUMBER().isEmpty()
+                    && time.NUMBER(0).getSymbol().getStartIndex() < time.PLUS().getSymbol().getStartIndex());
+            count = hasBase ? Integer.parseInt(time.NUMBER(0).getText()) : 1;
+            int offsetIdx = hasBase ? 1 : 0;
+            if (time.NUMBER().size() > offsetIdx) {
+                offset = Integer.parseInt(time.NUMBER(offsetIdx).getText());
+            }
+        } else {
+            count = time.NUMBER().isEmpty() ? 1 : Integer.parseInt(time.NUMBER(0).getText());
+        }
+        return new Timer(count, time.SECOND() != null || time.SECONDS() != null ? Unit.SECONDS : Unit.TICKS, offset);
     }
 
     static Block statement(StatementContext statement) {

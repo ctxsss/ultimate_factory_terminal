@@ -230,5 +230,45 @@ class SfmlStructuralEditingTest {
         var unsupported = Sfml.parse("EVERY 20 TICKS DO IF (TRUE AND FALSE) THEN FORGET END END");
         var raw = (RawCodeBlock) ((Trigger) unsupported.blocks().getFirst()).body().getFirst();
         assertThrows(IllegalArgumentException.class, () -> unsupported.replaceComment(raw, "nope"));
+        assertThrows(IllegalArgumentException.class, () -> unsupported.removeComment(raw));
+
+        var removed = edited.removeComment((RawCodeBlock) ((Trigger) edited.blocks().getFirst()).body().getFirst());
+        assertTrue(removed.isSyntaxValid());
+        assertFalse(removed.render().contains("-- 已修改"));
+        assertTrue(removed.render().contains("INPUT FROM a"));
+    }
+
+    @Test
+    void overclockTriggerExpandsToStaggeredVanillaSfmAndCollapsesBack() {
+        String source = "NAME \"oc\"\nEVERY 20 TICKS DO\n    -- keep\n    INPUT FROM a\n    OUTPUT TO b\nEND\n";
+        var doc = Sfml.parse(source);
+        var trigger = (Trigger) doc.blocks().get(1);
+
+        // 1-tick overclock -> 20 triggers with offsets 0..19
+        var overclocked = doc.overclockTrigger(trigger, 1, 32367);
+        assertTrue(overclocked.isSyntaxValid());
+        assertEquals(21, overclocked.blocks().size()); // NAME + 20 triggers
+        var lastTrigger = (Trigger) overclocked.blocks().getLast();
+        assertEquals(new Timer(20, Unit.TICKS, 19), lastTrigger.event());
+        assertEquals(20, overclocked.countStaggeredGroup(lastTrigger));
+        assertTrue(overclocked.render().contains("EVERY 20 + 19 TICKS DO"));
+        assertTrue(overclocked.render().contains("-- keep"));
+
+        // Over-length guard refuses expansion
+        assertThrows(IllegalArgumentException.class, () -> doc.overclockTrigger(trigger, 1, 100));
+
+        // Invalid step rejected
+        assertThrows(IllegalArgumentException.class, () -> doc.overclockTrigger(trigger, 3, 32367));
+
+        // Collapse back into single 20-tick trigger
+        var collapsed = overclocked.collapseOverclockGroup(lastTrigger);
+        assertTrue(collapsed.isSyntaxValid());
+        assertEquals(2, collapsed.blocks().size());
+        assertEquals(new Timer(20, Unit.TICKS, 0), ((Trigger) collapsed.blocks().get(1)).event());
+        assertEquals(source, collapsed.render());
+
+        // GLOBAL offset remains UNSUPPORTED
+        var global = Sfml.parse("EVERY 20 GLOBAL + 1 TICKS DO FORGET END");
+        assertInstanceOf(RawCodeBlock.class, global.blocks().getFirst());
     }
 }

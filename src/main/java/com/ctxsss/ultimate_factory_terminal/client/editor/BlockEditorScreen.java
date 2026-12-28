@@ -84,7 +84,7 @@ public class BlockEditorScreen extends Screen {
     private int canvasX, canvasY, canvasW, canvasH;
     private final List<Button> paletteButtons = new ArrayList<>();
     private final List<BlockPaletteTemplate> paletteTemplates = new ArrayList<>();
-    private Button returnBtn, saveBtn, paletteToggleBtn, labelTableToggleBtn, importBtn, exportBtn, zoomOutBtn, zoomInBtn, fitBtn, settingsBtn;
+    private Button returnBtn, saveBtn, exitBtn, paletteToggleBtn, labelTableToggleBtn, importBtn, exportBtn, zoomOutBtn, zoomInBtn, fitBtn, settingsBtn;
     private Button invalidBackBtn;
 
     public BlockEditorScreen(NativeEditorBridge bridge) {
@@ -115,6 +115,9 @@ public class BlockEditorScreen extends Screen {
                     },
                     this::applyParameterEdit,
                     this::applyCommentEdit,
+                    this::deleteBlock,
+                    this::overclockTrigger,
+                    this::collapseOverclockTrigger,
                     this::toggleElseBranch,
                     () -> returnToNative(firstDiagnosticOffset())
             );
@@ -143,13 +146,21 @@ public class BlockEditorScreen extends Screen {
                 .build());
         x += retW + 2;
 
-        int saveW = Math.min(48, Math.max(32, font.width(Component.translatable("uft.button.save")) + 8));
+        int saveW = Math.min(44, Math.max(30, font.width(Component.translatable("uft.button.save")) + 8));
         saveBtn = addRenderableWidget(Button.builder(Component.translatable("uft.button.save"),
                         btn -> trySave())
                 .bounds(x, y, saveW, h)
                 .tooltip(Tooltip.create(Component.translatable("uft.button.save.tooltip")))
                 .build());
         x += saveW + 2;
+
+        int exitW = Math.min(44, Math.max(30, font.width(Component.translatable("uft.button.exit")) + 8));
+        exitBtn = addRenderableWidget(Button.builder(Component.translatable("uft.button.exit"),
+                        btn -> attemptExit())
+                .bounds(x, y, exitW, h)
+                .tooltip(Tooltip.create(Component.translatable("uft.button.exit.tooltip")))
+                .build());
+        x += exitW + 2;
 
         int palW = Math.min(50, Math.max(32, font.width(Component.translatable("uft.button.palette")) + 8));
         paletteToggleBtn = addRenderableWidget(Button.builder(Component.translatable("uft.button.palette"),
@@ -694,6 +705,37 @@ public class BlockEditorScreen extends Screen {
             if (updated != null) inspector.refreshDocument(document, updated);
             else inspector.close();
             setStatus(Component.translatable("uft.status.updated").getString(), 0xFF6EE7B7);
+        } catch (IllegalArgumentException ex) {
+            inspector.setError(ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage());
+        }
+    }
+
+    private void overclockTrigger(Block.Trigger trigger, int stepTicks) {
+        try {
+            int startOffset = document.span(trigger).start();
+            SfmlDocument next = document.overclockTrigger(trigger, stepTicks, Program.MAX_PROGRAM_LENGTH);
+            document = next;
+            Block updated = findNodeByStart(next, startOffset, Block.Trigger.class);
+            selectedBlock = updated;
+            rebuildBlockLayout();
+            if (updated != null) inspector.refreshDocument(document, updated);
+            else inspector.close();
+            setStatus(Component.translatable("uft.status.overclocked", stepTicks, 20 / stepTicks).getString(), 0xFF6EE7B7);
+        } catch (IllegalArgumentException ex) {
+            inspector.setError(ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage());
+            setStatus(ex.getMessage() == null ? Component.translatable("uft.error.overclock_failed").getString() : ex.getMessage(),
+                    0xFFFF6B6B);
+        }
+    }
+
+    private void collapseOverclockTrigger(Block.Trigger trigger) {
+        try {
+            SfmlDocument next = document.collapseOverclockGroup(trigger);
+            document = next;
+            selectedBlock = null;
+            inspector.close();
+            rebuildBlockLayout();
+            setStatus(Component.translatable("uft.status.overclock_collapsed").getString(), 0xFF6EE7B7);
         } catch (IllegalArgumentException ex) {
             inspector.setError(ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage());
         }
@@ -1533,8 +1575,13 @@ public class BlockEditorScreen extends Screen {
         try {
             if (inspector.target() == block) inspector.close();
             if (selectedBlock == block) selectedBlock = null;
-            document = document.remove(block);
+            if (block instanceof RawCodeBlock raw && raw.reason() == RawCodeBlock.Reason.COMMENT) {
+                document = document.removeComment(raw);
+            } else {
+                document = document.remove(block);
+            }
             rebuildBlockLayout();
+            updateLayoutGeometry();
             setStatus(Component.translatable("uft.status.deleted").getString(), 0xFF93C5FD);
         } catch (IllegalArgumentException ex) {
             setStatus(ex.getMessage() == null ? Component.translatable("uft.error.cannot_delete_raw").getString() : ex.getMessage(),

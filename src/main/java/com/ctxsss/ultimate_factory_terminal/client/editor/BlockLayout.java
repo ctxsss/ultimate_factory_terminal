@@ -152,12 +152,13 @@ public final class BlockLayout {
         String title = labels[0];
         String subtitle = labels.length > 1 ? labels[1] : "";
         boolean isRaw = block instanceof RawCodeBlock;
-        boolean removable = !isRaw && doc.canRemove(block);
+        boolean isEditableComment = block instanceof RawCodeBlock raw && raw.reason() == RawCodeBlock.Reason.COMMENT;
+        boolean removable = isEditableComment ? doc.isSyntaxValid() : (!isRaw && doc.canRemove(block));
         boolean isConditional = block instanceof Block.Conditional;
         boolean canAddElse = isConditional && ((Block.Conditional) block).elseBranch().isEmpty() && doc.isSyntaxValid();
         boolean canRemoveElse = isConditional && doc.canRemoveElse((Block.Conditional) block);
 
-        int buttonsCount = isRaw ? 1 : (isConditional ? 3 : 2);
+        int buttonsCount = (isRaw && !isEditableComment) ? 1 : (isConditional ? 3 : 2);
         int buttonsArea = buttonsCount * (ACTION_BTN_SIZE + ACTION_BTN_GAP) + 6;
         int textWidth = Math.max(widthMeasure.applyAsInt(title), widthMeasure.applyAsInt(subtitle));
         int headerWidth = clamp(HEADER_PADDING_X * 2 + textWidth + buttonsArea, MIN_BLOCK_WIDTH, MAX_BLOCK_WIDTH);
@@ -181,7 +182,7 @@ public final class BlockLayout {
         Rect deleteBtn = null;
         Rect editBtn = null;
         Rect elseBtn = null;
-        if (isRaw) {
+        if (isRaw && !isEditableComment) {
             editBtn = new Rect(btnX, btnY, ACTION_BTN_SIZE, ACTION_BTN_SIZE);
         } else {
             deleteBtn = new Rect(btnX, btnY, ACTION_BTN_SIZE, ACTION_BTN_SIZE);

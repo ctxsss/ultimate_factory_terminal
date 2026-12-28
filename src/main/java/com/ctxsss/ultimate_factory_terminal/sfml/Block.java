@@ -13,10 +13,15 @@ public sealed interface Block permits Block.Name, Block.Trigger, Block.Transfer,
 
     sealed interface Event permits Timer, Pulse {}
     enum Unit { TICKS, SECONDS }
-    record Timer(int interval, Unit unit) implements Event {
+    record Timer(int interval, Unit unit, int offset) implements Event {
         public Timer {
             if (interval < 0) throw new IllegalArgumentException("Negative interval");
+            if (offset < 0) throw new IllegalArgumentException("Negative offset");
             Objects.requireNonNull(unit);
+        }
+
+        public Timer(int interval, Unit unit) {
+            this(interval, unit, 0);
         }
     }
     enum Pulse implements Event { REDSTONE }
