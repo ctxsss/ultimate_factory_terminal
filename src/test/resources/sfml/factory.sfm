@@ -1,0 +1,17 @@
+NAME "工厂 A"
+EVERY 20 TICKS DO
+    INPUT 8 EACH RETAIN 1 minecraft:iron_ingot OR gold_ingot WITH TAG #c:ingots/metal EXCEPT coal, stone FROM EACH "原料 箱", backup TOP, WEST SIDE SLOTS 0, 2-5
+    IF buffer HAS GE 32 minecraft:iron_ingot THEN
+        OUTPUT 16 TO EACH machine ROUND ROBIN BY BLOCK BOTTOM SIDE SLOT 1
+    ELSE
+        OUTPUT TO storage ROUND ROBIN BY LABEL
+    END
+    FORGET buffer, "原料 箱"
+END
+EVERY REDSTONE PULSE DO
+    INPUT fluid::water FROM tank
+    OUTPUT 1000 fluid::water TO filler EACH SIDE
+    FORGET
+    INPUT fe:: FROM battery
+    OUTPUT fe:: TO motor
+END

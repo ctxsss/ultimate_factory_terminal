@@ -1,0 +1,22 @@
+-- leading comment with END and "quotes"
+nAmE "🛠️ 车间 -- A"
+every 2 seconds do  -- header
+    Input   from feeder  -- inline
+    IF feeder HAS >= 1 stone THEN
+        -- 留在这个分支
+        if (redstone > 4 or not true) and flag has gt 1 iron_ingot THEN
+            output 3 to sorter
+        else if false then
+            forget
+        else
+            OUTPUT TO "箱子 -- END"
+        end
+        OUTPUT 1 to bin
+    ELSE
+        INPUT   1 -- 不能丢失这个注释
+            iron_ingot FROM storage
+    END
+    OUTPUT  WITH (TAG c:ingots OR #c:gems) TO target
+    forget
+end -- trailing
+EVERY 20g + 1 TICKS DO FORGET END

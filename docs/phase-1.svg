@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 594" width="1120" height="594" role="img" aria-labelledby="title desc">
+  <title id="title">Ultimate Factory Terminal 客户端对接计划</title>
+  <desc id="desc">原生编辑器、垂直积木与本地文件共享 SFML 原稿。只在显式保存且检查通过后调用原生保存流程。图中交互功能尚未实现。</desc>
+  <defs>
+    <style>
+      text {font-family:"Microsoft YaHei","Noto Sans CJK SC",sans-serif;fill:#152f39}
+      .label {font-size:15px;font-weight:700;letter-spacing:1.5px;fill:#176d65}
+      .title {font-size:23px;font-weight:700}
+      .body {font-size:17px;fill:#425965}
+      .mono {font:16px Consolas,monospace}
+      .link {fill:none;stroke:#18786e;stroke-width:2.5;marker-end:url(#arrow)}
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" markerWidth="7" markerHeight="7" refX="8" refY="5" orient="auto-start-reverse">
+      <path d="M1 1L9 5L1 9" fill="none" stroke="#18786e" stroke-width="1.6"/>
+    </marker>
+  </defs>
+  <rect width="1120" height="594" fill="#f4f7f6" rx="16"/>
+  <text x="42" y="45" class="label">ULTIMATE FACTORY TERMINAL　 /　 PHASE 1</text>
+  <text x="42" y="93" font-size="34" font-weight="700">一份 SFML 原稿，两种编辑视图</text>
+  <text x="1078" y="90" class="body" text-anchor="end">SFM 4.34.0　·　客户端对接计划</text>
+  <path d="M42 120H1078" stroke="#c7d6d5"/>
+  <g fill="#fff" stroke="#c7d6d5" stroke-width="1.5">
+    <rect x="42" y="164" width="286" height="146" rx="12"/>
+    <rect x="792" y="164" width="286" height="146" rx="12"/>
+    <rect x="42" y="378" width="286" height="132" rx="12"/>
+    <rect x="402" y="378" width="316" height="132" rx="12"/>
+  </g>
+  <rect x="402" y="164" width="316" height="146" rx="12" fill="#104f4c"/>
+  <text x="64" y="203" class="title">SFM 原生编辑器</text>
+  <text x="64" y="245" class="mono">V1  textarea</text>
+  <text x="64" y="277" class="mono">V2  textEditContext</text>
+  <text x="560" y="208" class="title" style="fill:white" text-anchor="middle">SFML 当前文本</text>
+  <text x="560" y="248" class="body" style="fill:#daf1e9" text-anchor="middle">切换视图只同步草稿</text>
+  <text x="560" y="278" class="body" style="fill:#daf1e9" text-anchor="middle">保留原文区间及空白</text>
+  <text x="814" y="203" class="title">垂直积木视图</text>
+  <text x="814" y="245" class="body">支持的语句映射为积木</text>
+  <text x="814" y="277" class="body">仅格式化改动部分</text>
+  <text x="64" y="417" class="title">本地文件</text>
+  <text x="64" y="455" class="mono">.sfm / .sfml  ·  UTF-8</text>
+  <text x="64" y="484" class="body">导入校验，导出保留原稿</text>
+  <text x="560" y="417" class="title" text-anchor="middle">SFM 原生保存回调</text>
+  <text x="560" y="455" class="body" text-anchor="middle">显式保存前检查语法与长度</text>
+  <text x="560" y="484" class="body" text-anchor="middle">超限保留草稿，允许导出</text>
+  <path class="link" marker-start="url(#arrow)" d="M336 237H394"/>
+  <path class="link" marker-start="url(#arrow)" d="M726 237H784"/>
+  <path class="link" marker-start="url(#arrow)" d="M336 442H365V277H394"/>
+  <path class="link" d="M560 317V370"/>
+  <path d="M935 310V378" fill="none" stroke="#a56622" stroke-width="2" stroke-dasharray="5 5"/>
+  <rect x="792" y="378" width="286" height="132" rx="12" fill="#fff1d9" stroke="#e7bf85"/>
+  <text x="814" y="417" class="title" style="fill:#83470b">RawCodeBlock</text>
+  <text x="814" y="455" class="body">注释及未覆盖的语法</text>
+  <text x="814" y="484" class="body">按原顺序逐字输出</text>
+  <text x="42" y="560" class="body">当前阶段仅包含客户端入口和依赖配置。原生编辑器尚未注入按钮。</text>
+</svg>

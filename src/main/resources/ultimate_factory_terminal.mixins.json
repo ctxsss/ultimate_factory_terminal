@@ -1,0 +1,19 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.ctxsss.ultimate_factory_terminal.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "ManagerScreenMixin",
+    "DiskItemMixin",
+    "SFMTextEditScreenV1Mixin",
+    "SFMTextEditScreenV1BoxMixin",
+    "SFMTextEditScreenV2Mixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "overwrites": {
+    "requireAnnotations": true
+  }
+}
