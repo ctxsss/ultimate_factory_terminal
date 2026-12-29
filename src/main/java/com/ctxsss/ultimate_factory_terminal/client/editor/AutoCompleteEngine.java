@@ -159,7 +159,7 @@ public final class AutoCompleteEngine {
         appendUpTo(merged, pathPrefix, limit);
         appendUpTo(merged, contains, limit);
 
-        if (hideExactSoleMatch && merged.size() == 1 && merged.getFirst().equalsIgnoreCase(query)) {
+        if (hideExactSoleMatch && merged.size() == 1 && merged.get(0).equalsIgnoreCase(query)) {
             return List.of();
         }
         return List.copyOf(merged);

@@ -1,0 +1,71 @@
+Ultimate Factory Terminal 1.20.1 / NeoForge 47.1.106 / SFM 4.34.0 / Java 17
+ceb9a33de66c7c00f44702adc8db67ed2cc5f769d0f2f6790d75a4af0ad1dbe8  ultimate_factory_terminal-1.0.0+mc1.20.1-neoforge.jar
+
+Gradle 9.2.1 / clean build
+> Task :clean
+> Task :prepareNeoForge
+> Task :compileJava
+> Task :processResources
+> Task :classes
+> Task :jar
+> Task :reobfJar
+> Task :assemble
+> Task :compileTestJava
+> Task :processTestResources
+> Task :testClasses
+> Task :test
+> Task :verifyRelease
+> Task :check
+> Task :build
+BUILD SUCCESSFUL in 1m 22s
+
+JUnit JVM test suite
+com.ctxsss.ultimate_factory_terminal.client.editor.AutoCompleteEngineTest  4 passed
+com.ctxsss.ultimate_factory_terminal.client.editor.BlockFormCodecTest  5 passed
+com.ctxsss.ultimate_factory_terminal.client.editor.BlockLayoutTest  3 passed
+com.ctxsss.ultimate_factory_terminal.client.editor.LabelAutoCompleteTest  4 passed
+com.ctxsss.ultimate_factory_terminal.client.editor.SfmlFileIOTest  4 passed
+com.ctxsss.ultimate_factory_terminal.config.UftServerConfigTest  1 passed
+com.ctxsss.ultimate_factory_terminal.sfml.SfmlEditingTest  7 passed
+com.ctxsss.ultimate_factory_terminal.sfml.SfmlRoundTripTest  42 passed
+com.ctxsss.ultimate_factory_terminal.sfml.SfmlStructuralEditingTest  12 passed
+
+Offline client and integrated server / temporary harness / selected log lines
+[09:20:12] [modloading-worker-0/INFO] [mixin/]: Mixing SFMTextEditScreenV2Mixin from ultimate_factory_terminal.mixins.json into ca.teamdman.sfm.client.screen.text_editor.SFMTextEditScreenV2
+[09:20:12] [modloading-worker-0/INFO] [co.ct.ul.UltimateFactoryTerminal/]: Ultimate Factory Terminal client initialized
+[09:20:12] [modloading-worker-0/INFO] [mixin/]: Mixing DiskItemMixin from ultimate_factory_terminal.mixins.json into ca.teamdman.sfm.common.item.DiskItem
+[09:20:17] [Worker-Main-4/INFO] [mixin/]: Mixing ManagerScreenMixin from ultimate_factory_terminal.mixins.json into ca.teamdman.sfm.client.screen.ManagerScreen
+UFTQA PASS server config 1 tick
+[09:20:39] [Render thread/INFO] [mixin/]: Mixing ASTBuilderMixin from ultimate_factory_terminal.mixins.json into ca.teamdman.sfml.ast.ASTBuilder
+UFTQA PASS SFM 1 tick compile
+UFTQA PASS disk equipped
+[09:20:40] [Render thread/INFO] [mixin/]: Mixing SFMTextEditScreenV1Mixin from ultimate_factory_terminal.mixins.json into ca.teamdman.sfm.client.screen.text_editor.SFMTextEditScreenV1
+[09:20:40] [Render thread/INFO] [mixin/]: Mixing SFMTextEditScreenV1BoxMixin from ultimate_factory_terminal.mixins.json into ca.teamdman.sfm.client.screen.text_editor.SFMTextEditScreenV1$MyMultiLineEditBox
+UFTQA PASS disk auto-open
+UFTQA PASS button back_to_native_short
+UFTQA PASS disk to text
+UFTQA PASS button open_graphical
+UFTQA PASS disk to blocks
+UFTQA PASS button save
+UFTQA PASS button exit
+UFTQA PASS return to world
+UFTQA MANAGER RUNNING EVERY 1 TICKS DO
+UFTQA PASS server disk write
+UFTQA PASS world manager
+UFTQA PASS manager opened from block
+UFTQA PASS manager auto-open
+UFTQA PASS button back_to_native_short
+UFTQA PASS manager to text
+UFTQA PASS button open_graphical
+UFTQA PASS button save
+UFTQA PASS button exit
+UFTQA MANAGER NEW RUNNING 130 EVERY 1 TICKS DO
+UFTQA PASS manager write
+UFTQA PASS V2 auto-open
+UFTQA PASS button save
+UFTQA PASS V2 exact save
+UFTQA PASS button back_to_native_short
+UFTQA PASS V2 text
+UFTQA PASS button open_graphical
+UFTQA PASS V2 blocks
+UFTQA COMPLETE

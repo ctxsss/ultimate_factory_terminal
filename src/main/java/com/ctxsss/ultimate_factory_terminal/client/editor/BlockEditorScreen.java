@@ -341,7 +341,7 @@ public class BlockEditorScreen extends Screen {
         } catch (IOException ignored) {
         }
         importFiles = SfmlFileIO.listImportableFiles(dir);
-        importPathBox.setValue(importFiles.isEmpty() ? "" : importFiles.getFirst().toString());
+        importPathBox.setValue(importFiles.isEmpty() ? "" : importFiles.get(0).toString());
         if (!importFiles.isEmpty()) importSelected = 0;
         importOpen = true;
         importPathBox.setFocused(true);
@@ -689,7 +689,7 @@ public class BlockEditorScreen extends Screen {
     }
 
     private int firstDiagnosticOffset() {
-        return document.diagnostics().isEmpty() ? -1 : document.diagnostics().getFirst().offset();
+        return document.diagnostics().isEmpty() ? -1 : document.diagnostics().get(0).offset();
     }
 
     private void applyCommentEdit(String newCommentText) {
@@ -857,9 +857,8 @@ public class BlockEditorScreen extends Screen {
     }
 
     @Override
-    public void renderBackground(GuiGraphics graphics, int mx, int my, float partialTick) {
-        // BlockEditorScreen renders its own crisp opaque backdrop; prevent vanilla 1.21.1
-        // renderBlurredBackground + renderMenuBackground from drawing a gray veil over the canvas.
+    public void renderBackground(GuiGraphics graphics) {
+        // render() draws an opaque canvas over the native editor.
     }
 
     @Override
@@ -1187,7 +1186,7 @@ public class BlockEditorScreen extends Screen {
         graphics.renderOutline(bx, by, bw, 62, 0xFFFF5252);
         graphics.drawString(font, Component.translatable("uft.invalid.banner"), bx + 8, by + 6, 0xFFFFCDD2, false);
         if (!document.diagnostics().isEmpty()) {
-            SfmlDocument.Diagnostic d = document.diagnostics().getFirst();
+            SfmlDocument.Diagnostic d = document.diagnostics().get(0);
             String detail = Component.translatable("uft.invalid.location", d.line(), d.column() + 1, d.message()).getString();
             graphics.drawString(font, font.plainSubstrByWidth(detail, bw - 16), bx + 8, by + 20, 0xFFFFFFFF, false);
         }
@@ -1527,7 +1526,7 @@ public class BlockEditorScreen extends Screen {
     }
 
     @Override
-    public boolean mouseScrolled(double mx, double my, double scrollX, double scrollY) {
+    public boolean mouseScrolled(double mx, double my, double scrollY) {
         if (importOpen) {
             int maxScroll = Math.max(0, importFiles.size() * 16 - Math.max(20, importH - 98));
             importScroll = Math.max(0, Math.min(maxScroll, importScroll - (int) Math.round(scrollY * 16)));
@@ -1549,7 +1548,7 @@ public class BlockEditorScreen extends Screen {
             adjustZoom(scrollY > 0 ? 1.12 : 0.89, mx, my);
             return true;
         }
-        return super.mouseScrolled(mx, my, scrollX, scrollY);
+        return super.mouseScrolled(mx, my, scrollY);
     }
 
     private void deleteBlock(Block block) {

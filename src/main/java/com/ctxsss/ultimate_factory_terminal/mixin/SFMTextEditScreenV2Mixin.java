@@ -51,7 +51,7 @@ public abstract class SFMTextEditScreenV2Mixin extends Screen {
         super(title);
     }
 
-    @Inject(method = "init()V", at = @At("TAIL"))
+    @Inject(method = "m_7856_()V", at = @At("TAIL"))
     private void uft$addGraphicalToggleButton(CallbackInfo ci) {
         ProgramEditSource source = ProgramEditSource.find(this.openContext);
         if (source == null) {

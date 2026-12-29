@@ -1,18 +1,18 @@
 package com.ctxsss.ultimate_factory_terminal.config;
 
-import net.neoforged.neoforge.common.ModConfigSpec;
+import net.minecraftforge.common.ForgeConfigSpec;
 
 /**
  * Administrator-controlled server config (synced to clients by NeoForge).
  * Not exposed in the graphical editor's client settings menu.
  */
 public final class UftServerConfig {
-    public static final ModConfigSpec SPEC;
-    public static final ModConfigSpec.BooleanValue ENABLE_HIGH_FREQUENCY_MODE;
-    public static final ModConfigSpec.IntValue MIN_TICK_INTERVAL;
+    public static final ForgeConfigSpec SPEC;
+    public static final ForgeConfigSpec.BooleanValue ENABLE_HIGH_FREQUENCY_MODE;
+    public static final ForgeConfigSpec.IntValue MIN_TICK_INTERVAL;
 
     static {
-        ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
+        ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
         builder.push("high_frequency");
 
         ENABLE_HIGH_FREQUENCY_MODE = builder

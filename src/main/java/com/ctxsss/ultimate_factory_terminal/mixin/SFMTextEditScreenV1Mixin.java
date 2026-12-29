@@ -34,7 +34,7 @@ public abstract class SFMTextEditScreenV1Mixin extends Screen {
         super(title);
     }
 
-    @Inject(method = "init()V", at = @At("TAIL"))
+    @Inject(method = "m_7856_()V", at = @At("TAIL"))
     private void uft$addGraphicalToggleButton(CallbackInfo ci) {
         SFMTextEditScreenV1 self = (SFMTextEditScreenV1) (Object) this;
         if ((Object) this instanceof TomlEditScreen) {

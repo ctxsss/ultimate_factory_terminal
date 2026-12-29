@@ -98,13 +98,17 @@ final class SfmlValues {
     private static Access access(LabelAccessContext access) {
         Rotation rotation = access.roundrobin() == null ? Rotation.NONE
                 : access.roundrobin().BLOCK() != null ? Rotation.BLOCK : Rotation.LABEL;
-        List<Side> sides = switch (access.sidequalifier()) {
-            case null -> List.of();
-            case EachSideContext ignored -> List.of(Side.EACH);
-            case ListedSidesContext listed -> listed.side().stream()
+        List<Side> sides;
+        if (access.sidequalifier() == null) {
+            sides = List.of();
+        } else if (access.sidequalifier() instanceof EachSideContext) {
+            sides = List.of(Side.EACH);
+        } else if (access.sidequalifier() instanceof ListedSidesContext listed) {
+            sides = listed.side().stream()
                     .map(side -> Side.valueOf(side.getText().toUpperCase(Locale.ROOT))).toList();
-            default -> throw new Unsupported();
-        };
+        } else {
+            throw new Unsupported();
+        }
         List<Slots> slots = access.slotqualifier() == null ? List.of()
                 : access.slotqualifier().rangeset().range().stream().map(range -> {
                     long first = number(range.number(0));

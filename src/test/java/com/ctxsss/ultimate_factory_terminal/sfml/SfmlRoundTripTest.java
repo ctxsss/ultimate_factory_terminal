@@ -53,26 +53,26 @@ class SfmlRoundTripTest {
         assertTrue(template.contains(placeholder));
         var unexpanded = Sfml.parse(template);
         assertFalse(unexpanded.isSyntaxValid());
-        assertEquals(template.indexOf(placeholder), unexpanded.diagnostics().getFirst().offset());
+        assertEquals(template.indexOf(placeholder), unexpanded.diagnostics().get(0).offset());
         assertEquals(List.of(new RawCodeBlock(template, INVALID_SOURCE)), unexpanded.blocks());
         assertEquals(template, unexpanded.render());
         var expanded = valid(template.replace(placeholder, "INPUT fluid:: FROM a\n    INPUT fe:: FROM a"));
-        assertInstanceOf(Trigger.class, expanded.blocks().getLast());
+        assertInstanceOf(Trigger.class, expanded.blocks().get(expanded.blocks().size() - 1));
     }
 
     @Test
     void commonFactoryStatementsProduceEditableValues() throws IOException {
         var program = valid(resource("/sfml/factory.sfm")).blocks();
-        assertEquals(new Name("工厂 A"), program.getFirst());
+        assertEquals(new Name("工厂 A"), program.get(0));
         var timer = assertInstanceOf(Trigger.class, program.get(1));
         assertEquals(new Timer(20, Unit.TICKS), timer.event());
-        var input = assertInstanceOf(Transfer.class, timer.body().getFirst());
+        var input = assertInstanceOf(Transfer.class, timer.body().get(0));
         assertEquals(Direction.INPUT, input.direction());
         assertTrue(input.each());
         assertEquals(List.of("coal", "stone"), input.except());
         assertEquals(new Access(List.of("原料 箱", "backup"), Rotation.NONE, List.of(Side.TOP, Side.WEST),
                 List.of(new Slots(0, 0), new Slots(2, 5))), input.access());
-        var limit = input.limits().getFirst();
+        var limit = input.limits().get(0);
         assertEquals(Optional.of(new Quantity(8, true)), limit.quantity());
         assertEquals(Optional.of(new Quantity(1, false)), limit.retain());
         assertEquals(List.of("minecraft:iron_ingot", "gold_ingot"), limit.filter().resources());
@@ -82,16 +82,16 @@ class SfmlRoundTripTest {
         assertEquals(Comparison.GE, branch.condition().comparison());
         assertEquals(32, branch.condition().amount());
         assertEquals(List.of("minecraft:iron_ingot"), branch.condition().filter().resources());
-        var output = assertInstanceOf(Transfer.class, branch.thenBranch().getFirst());
+        var output = assertInstanceOf(Transfer.class, branch.thenBranch().get(0));
         assertEquals(Rotation.BLOCK, output.access().rotation());
-        assertEquals(Rotation.LABEL, ((Transfer) branch.elseBranch().orElseThrow().getFirst()).access().rotation());
-        assertEquals(new Forget(List.of("buffer", "原料 箱")), timer.body().getLast());
+        assertEquals(Rotation.LABEL, ((Transfer) branch.elseBranch().orElseThrow().get(0)).access().rotation());
+        assertEquals(new Forget(List.of("buffer", "原料 箱")), timer.body().get(timer.body().size() - 1));
 
         var pulse = assertInstanceOf(Trigger.class, program.get(2));
         assertEquals(Pulse.REDSTONE, pulse.event());
         for (int i : List.of(0, 1, 3, 4)) {
             var io = assertInstanceOf(Transfer.class, pulse.body().get(i));
-            assertEquals(List.of(i < 2 ? "fluid::water" : "fe::"), io.limits().getFirst().filter().resources());
+            assertEquals(List.of(i < 2 ? "fluid::water" : "fe::"), io.limits().get(0).filter().resources());
         }
         assertEquals(List.of(Side.EACH), ((Transfer) pulse.body().get(1)).access().sides());
         assertEquals(new Forget(List.of()), pulse.body().get(2));
@@ -101,24 +101,24 @@ class SfmlRoundTripTest {
     void nestedOpaqueRegionsKeepExactTextAndPosition() throws IOException {
         String source = resource("/sfml/handwritten.sfml").replace("\r\n", "\n");
         var doc = valid(source);
-        assertEquals(new RawCodeBlock("-- leading comment with END and \"quotes\"", COMMENT), doc.blocks().getFirst());
+        assertEquals(new RawCodeBlock("-- leading comment with END and \"quotes\"", COMMENT), doc.blocks().get(0));
         assertEquals(new Name("🛠️ 车间 -- A"), doc.blocks().get(1));
         var body = ((Trigger) doc.blocks().get(2)).body();
-        assertEquals(new RawCodeBlock("-- header", COMMENT), body.getFirst());
+        assertEquals(new RawCodeBlock("-- header", COMMENT), body.get(0));
         assertEquals(new RawCodeBlock("-- inline", COMMENT), body.get(2));
         var branch = assertInstanceOf(Conditional.class, body.get(3));
-        assertEquals(new RawCodeBlock("-- 留在这个分支", COMMENT), branch.thenBranch().getFirst());
+        assertEquals(new RawCodeBlock("-- 留在这个分支", COMMENT), branch.thenBranch().get(0));
         String opaque = source.substring(source.indexOf("if ("), source.indexOf("\n        OUTPUT 1"));
         assertEquals(new RawCodeBlock(opaque, UNSUPPORTED), branch.thenBranch().get(1));
         assertInstanceOf(Transfer.class, branch.thenBranch().get(2));
         assertEquals(List.of(new RawCodeBlock("INPUT   1 -- 不能丢失这个注释\n            iron_ingot FROM storage",
                 UNSUPPORTED)), branch.elseBranch().orElseThrow());
         assertEquals(new RawCodeBlock("OUTPUT  WITH (TAG c:ingots OR #c:gems) TO target", UNSUPPORTED), body.get(4));
-        assertInstanceOf(Forget.class, body.getLast());
+        assertInstanceOf(Forget.class, body.get(body.size() - 1));
         assertEquals(new RawCodeBlock("-- trailing", COMMENT), doc.blocks().get(3));
-        assertEquals(new RawCodeBlock("EVERY 20g + 1 TICKS DO FORGET END", UNSUPPORTED), doc.blocks().getLast());
+        assertEquals(new RawCodeBlock("EVERY 20g + 1 TICKS DO FORGET END", UNSUPPORTED), doc.blocks().get(doc.blocks().size() - 1));
 
-        var output = (Transfer) branch.thenBranch().getLast();
+        var output = (Transfer) branch.thenBranch().get(branch.thenBranch().size() - 1);
         var nextLimit = new Limit(Optional.of(new Quantity(64, false)), Optional.empty(), Filter.ANY);
         var next = new Transfer(Direction.OUTPUT, List.of(nextLimit), List.of(), false, false, output.access());
         var edited = doc.replace(output, next);
@@ -158,7 +158,7 @@ class SfmlRoundTripTest {
         assertFalse(doc.diagnostics().isEmpty());
         assertEquals(List.of(new RawCodeBlock(source, INVALID_SOURCE)), doc.blocks());
         assertEquals(source, doc.render());
-        assertThrows(IllegalArgumentException.class, () -> doc.replace(doc.blocks().getFirst(), new Name("oops")));
+        assertThrows(IllegalArgumentException.class, () -> doc.replace(doc.blocks().get(0), new Name("oops")));
     }
 
     @Test
@@ -177,7 +177,7 @@ class SfmlRoundTripTest {
     @Test
     void lexerDiagnosticTracksCodePointsAndUtf16Independently() {
         String source = "\uFEFF-- 🛠️\r\nNAME \"🔌\" @";
-        var error = Sfml.parse(source).diagnostics().getFirst();
+        var error = Sfml.parse(source).diagnostics().get(0);
         assertEquals(2, error.line());
         assertEquals(9, error.column());
         assertEquals(source.indexOf('@'), error.offset());

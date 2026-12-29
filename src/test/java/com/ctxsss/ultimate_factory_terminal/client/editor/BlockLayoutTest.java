@@ -55,7 +55,7 @@ class BlockLayoutTest {
                 """);
         var snap = BlockLayout.compute(doc, s -> s.length() * 6, 9, block -> {
             if (block instanceof Block.Transfer io) {
-                return new String[]{io.limits().getFirst().filter().resources().getFirst(), "FROM source_label_one"};
+                return new String[]{io.limits().get(0).filter().resources().get(0), "FROM source_label_one"};
             }
             return new String[]{block.getClass().getSimpleName(), ""};
         });

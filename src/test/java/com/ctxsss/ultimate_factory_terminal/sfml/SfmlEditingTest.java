@@ -66,19 +66,19 @@ class SfmlEditingTest {
         String suffix = "\t-- ②\r\nend\r\n\r\n";
         String source = prefix + "output to x" + suffix;
         var doc = Sfml.parse(source);
-        var body = ((Trigger) doc.blocks().getLast()).body();
-        assertEquals(body.getFirst(), body.get(2));
+        var body = ((Trigger) doc.blocks().get(doc.blocks().size() - 1)).body();
+        assertEquals(body.get(0), body.get(2));
         assertEquals(prefix.length(), doc.span(body.get(2)).start());
         assertEquals(prefix.length() + "output to x".length(), doc.span(body.get(2)).end());
         var output = new Transfer(Direction.OUTPUT, new Access("箱子 \"B\""));
         assertEquals(prefix + "OUTPUT TO \"箱子 \\\"B\\\"\"" + suffix, doc.replace(body.get(2), output).render());
-        assertSame(doc, doc.replace(body.get(2), body.getFirst()));
+        assertSame(doc, doc.replace(body.get(2), body.get(0)));
     }
 
     @Test
     void editedLabelDoesNotMergeWithTheNextKeyword() {
         var doc = Sfml.parse("EVERY 20 TICKS DO OUTPUT TO \"x\"END");
-        var output = ((Trigger) doc.blocks().getFirst()).body().getFirst();
+        var output = ((Trigger) doc.blocks().get(0)).body().get(0);
         var renamed = doc.replace(output, new Transfer(Direction.OUTPUT, new Access("outbox")));
         assertEquals("EVERY 20 TICKS DO OUTPUT TO outbox END", renamed.render());
     }
@@ -86,7 +86,7 @@ class SfmlEditingTest {
     @Test
     void aResourceFieldCannotInjectStatementsOrOverwriteTheDraft() {
         var doc = Sfml.parse("EVERY 20 TICKS DO INPUT FROM source OUTPUT TO target END");
-        var block = ((Trigger) doc.blocks().getFirst()).body().getFirst();
+        var block = ((Trigger) doc.blocks().get(0)).body().get(0);
         var bad = new Limit(Optional.empty(), Optional.empty(),
                 new Filter(List.of("stone FROM a FORGET INPUT iron_ingot"), Optional.empty()));
         var injected = new Transfer(Direction.INPUT, List.of(bad), List.of(), false, false, new Access("source"));
@@ -99,11 +99,11 @@ class SfmlEditingTest {
     @Test
     void unknownAndEmbeddedCommentsAreReadOnlyFromTheGraphicalSide() {
         var doc = Sfml.parse("every 20 ticks do input -- raw\n1 from a forget end");
-        var body = ((Trigger) doc.blocks().getFirst()).body();
-        assertEquals(new RawCodeBlock("input -- raw\n1 from a", UNSUPPORTED), body.getFirst());
-        assertThrows(IllegalArgumentException.class, () -> doc.replace(body.getFirst(), new Forget(List.of())));
+        var body = ((Trigger) doc.blocks().get(0)).body();
+        assertEquals(new RawCodeBlock("input -- raw\n1 from a", UNSUPPORTED), body.get(0));
+        assertThrows(IllegalArgumentException.class, () -> doc.replace(body.get(0), new Forget(List.of())));
         assertEquals("every 20 ticks do input -- raw\n1 from a FORGET x end",
-                doc.replace(body.getLast(), new Forget(List.of("x"))).render());
+                doc.replace(body.get(body.size() - 1), new Forget(List.of("x"))).render());
     }
 
     @Test

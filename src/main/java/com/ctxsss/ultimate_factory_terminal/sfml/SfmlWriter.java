@@ -42,35 +42,39 @@ final class SfmlWriter {
     }
 
     static String header(Block block) {
-        return switch (block) {
-            case RawCodeBlock raw -> raw.text();
-            case Name name -> "NAME " + quote(name.value());
-            case Trigger trigger -> switch (trigger.event()) {
-                case Timer timer -> timer.offset() > 0
-                        ? "EVERY " + timer.interval() + " + " + timer.offset() + " " + timer.unit() + " DO"
-                        : "EVERY " + timer.interval() + " " + timer.unit() + " DO";
-                case Pulse ignored -> "EVERY REDSTONE PULSE DO";
-            };
-            case Conditional branch -> {
-                Has has = branch.condition();
-                var words = new StringJoiner(" ").add("IF").add(access(has.access())).add("HAS")
-                        .add(has.comparison().symbol()).add(Long.toString(has.amount()));
-                filter(words, has.filter());
-                exclusions(words, has.except());
-                yield words.add("THEN").toString();
+        if (block instanceof RawCodeBlock raw) {
+            return raw.text();
+        } else if (block instanceof Name name) {
+            return "NAME " + quote(name.value());
+        } else if (block instanceof Trigger trigger) {
+            if (trigger.event() instanceof Timer timer) {
+                return timer.offset() > 0
+                    ? "EVERY " + timer.interval() + " + " + timer.offset() + " " + timer.unit() + " DO"
+                    : "EVERY " + timer.interval() + " " + timer.unit() + " DO";
+            } else if (trigger.event() instanceof Pulse ignored) {
+                return "EVERY REDSTONE PULSE DO";
             }
-            case Forget forget -> forget.labels().isEmpty() ? "FORGET" : "FORGET " + labels(forget.labels());
-            case Transfer io -> {
-                var words = new StringJoiner(" ").add(io.direction().name());
-                if (!io.limits().isEmpty())
-                    words.add(io.limits().stream().map(SfmlWriter::limit).collect(Collectors.joining(", ")));
-                exclusions(words, io.except());
-                words.add(io.direction() == Direction.INPUT ? "FROM" : "TO");
-                if (io.emptySlotsOnly()) words.add("EMPTY SLOTS IN");
-                if (io.each()) words.add("EACH");
-                yield words.add(access(io.access())).toString();
-            }
-        };
+            throw new IllegalStateException("Unknown SFML node: " + trigger.event());
+        } else if (block instanceof Conditional branch) {
+            Has has = branch.condition();
+            var words = new StringJoiner(" ").add("IF").add(access(has.access())).add("HAS")
+                    .add(has.comparison().symbol()).add(Long.toString(has.amount()));
+            filter(words, has.filter());
+            exclusions(words, has.except());
+            return words.add("THEN").toString();
+        } else if (block instanceof Forget forget) {
+            return forget.labels().isEmpty() ? "FORGET" : "FORGET " + labels(forget.labels());
+        } else if (block instanceof Transfer io) {
+            var words = new StringJoiner(" ").add(io.direction().name());
+            if (!io.limits().isEmpty())
+                words.add(io.limits().stream().map(SfmlWriter::limit).collect(Collectors.joining(", ")));
+            exclusions(words, io.except());
+            words.add(io.direction() == Direction.INPUT ? "FROM" : "TO");
+            if (io.emptySlotsOnly()) words.add("EMPTY SLOTS IN");
+            if (io.each()) words.add("EACH");
+            return words.add(access(io.access())).toString();
+        }
+        throw new IllegalStateException("Unknown SFML node: " + block);
     }
 
     private static String limit(Limit limit) {

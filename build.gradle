@@ -1,87 +1,178 @@
-plugins {
-    id 'java-library'
-    id 'net.neoforged.moddev' version '2.0.152'
-    id 'idea'
-}
+import java.nio.ByteBuffer
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import groovy.json.JsonSlurper
+import java.security.MessageDigest
+import java.util.zip.ZipFile
 
+plugins { id 'java' }
 version = mod_version
 group = mod_group_id
 base.archivesName = mod_id
-java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 
-repositories {
-    exclusiveContent {
-        forRepository { mavenCentral() }
-        filter {
-            includeGroupAndSubgroups 'org.junit'
-            includeGroup 'org.opentest4j'
-            includeGroup 'org.apiguardian'
-        }
+def cache = file(".gradle/neo-1.20.1-${neo_version}")
+def libs = new File(cache, 'libraries')
+def installer = new File(cache, 'installer.jar')
+def sfm = new File(cache, 'sfm.jar')
+def junit = new File(cache, 'junit.jar')
+def named = new File(cache, 'named.jar')
+def fart = new File(libs, 'net/minecraftforge/ForgeAutoRenamingTool/0.1.22/ForgeAutoRenamingTool-0.1.22-all.jar')
+def mappingTool = file('build-support/MapGame.java')
+def jdk = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(17) }
+def javaExe = jdk.get().executablePath.asFile.absolutePath
+def process = project.providers
+
+// Download only version-pinned inputs. Never touch a user's real launcher directory.
+def valid = { File dest, String hash ->
+    if (!dest.isFile()) return false
+    def digest = MessageDigest.getInstance(hash.length() == 40 ? 'SHA-1' : 'SHA-256')
+    dest.withInputStream { stream ->
+        byte[] bytes = new byte[65536]
+        for (int n; (n = stream.read(bytes)) != -1;) digest.update(bytes, 0, n)
     }
-    exclusiveContent {
-        forRepository {
-            maven {
-                name = 'Modrinth'
-                url = uri('https://api.modrinth.com/maven')
+    digest.digest().encodeHex().toString() == hash
+}
+def fetch = { File dest, String url, String hash ->
+    if (valid(dest, hash)) return
+    dest.parentFile.mkdirs()
+    File temp = new File(dest.parentFile, dest.name + '.part')
+    for (int attempt=1; attempt<=3; ++attempt) {
+        try {
+            def connection = new URI(url).toURL().openConnection()
+            connection.connectTimeout = 30000
+            connection.readTimeout = 120000
+            connection.getInputStream().withCloseable { input ->
+                temp.withOutputStream { out -> out << input }
             }
+            if (!valid(temp, hash)) throw new IOException("Bad checksum for ${url}")
+            Files.move(temp.toPath(), dest.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            return
+        } catch (IOException failure) {
+            if (attempt == 3) throw failure
+            sleep(1000 * attempt)
         }
-        filter { includeModule 'maven.modrinth', 'aecUorJQ' }
     }
 }
 
-neoForge {
-    version = project.neo_version
-    parchment {
-        minecraftVersion = project.parchment_minecraft_version
-        mappingsVersion = project.parchment_mappings_version
-    }
-    runs {
-        client { client() }
-    }
-    mods {
-        "${mod_id}" { sourceSet(sourceSets.main) }
+def prepare = tasks.register('prepareNeoForge') {
+    inputs.files('build.gradle', 'gradle.properties', mappingTool)
+    outputs.files(named, sfm, junit, fart)
+    outputs.dir(libs)
+    doLast {
+        cache.mkdirs()
+        fetch(installer, "https://maven.neoforged.net/releases/net/neoforged/forge/1.20.1-${neo_version}/forge-1.20.1-${neo_version}-installer.jar",
+                'c1ea1c3be532c4444004efd7f9cc71e1590d010ff44845b93effba61e3bd1526')
+        fetch(sfm, 'https://cdn.modrinth.com/data/aecUorJQ/versions/qekx2X3I/Super%20Factory%20Manager%20%28SFM%29-MC1.20.1-4.34.0.jar',
+                '34ee6eab2783b0b3a53450a6700c215e21dc653357862b24be7888e95554ef56')
+        fetch(junit, 'https://repo.maven.apache.org/maven2/org/junit/platform/junit-platform-console-standalone/1.11.4/junit-platform-console-standalone-1.11.4.jar',
+                'b016ef6b1c3454d6d7c2c88ce081dabf289699686af6622d6e4e2e1b54b4a2fc')
+        File manifest = new File(cache, 'versions/1.20.1/1.20.1.json')
+        String id = '1b7bc59c96a8f0461b9adc15cbe7d3985b2d6004'
+        fetch(manifest, "https://piston-meta.mojang.com/v1/packages/${id}/1.20.1.json", id)
+        def mc = new JsonSlurper().parse(manifest)
+        def client = mc.downloads.client
+        fetch(new File(manifest.parentFile, '1.20.1.jar'), client.url, client.sha1)
+        def mappings = mc.downloads.client_mappings
+        fetch(new File(libs, 'net/minecraft/client/1.20.1-20230612.114412/client-1.20.1-20230612.114412-mappings.txt'), mappings.url, mappings.sha1)
+        mc.libraries.each { lib ->
+            def a = lib.downloads.artifact
+            if (!a.path.contains('natives-') && !a.path.contains('-native-')) fetch(new File(libs,a.path), a.url, a.sha1)
+        }
+        new File(cache, 'launcher_profiles.json').text = '{}'
+        def result = process.exec {
+            workingDir cache
+            commandLine javaExe, '-Xmx2G', '-jar', installer, '--installClient', '.'
+            ignoreExitValue = true
+        }
+        def out = result.standardOutput.asText.get()
+        if (result.result.get().exitValue || !out.contains('Successfully installed client')) {
+            throw new GradleException("NeoForge installer failed. See ${cache}/installer.jar.log\n" + out.takeRight(2000))
+        }
+        process.exec {
+            commandLine javaExe, '-Xmx2G', '-cp', fart, mappingTool, cache
+        }.result.get().assertNormalExitValue()
     }
 }
 
+def game = files(named, fileTree(libs) {
+    include '**/*.jar'
+    exclude 'net/minecraft/**', 'net/neoforged/forge/**', 'net/minecraftforge/ForgeAutoRenamingTool/**'
+}).builtBy(prepare)
 dependencies {
-    // SFM is installed separately. This dependency is on both dev classpaths, never shaded.
-    implementation "maven.modrinth:aecUorJQ:${sfm_version_id}"
-    // NeoForge provides ANTLR in game. The standalone JUnit worker has no loader.
-    compileOnly 'org.antlr:antlr4-runtime:4.13.1'
-    testRuntimeOnly 'org.antlr:antlr4-runtime:4.13.1'
-
-    testImplementation platform('org.junit:junit-bom:5.11.4')
-    testImplementation 'org.junit.jupiter:junit-jupiter'
-    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    compileOnly game
+    testImplementation game
+    testImplementation files(junit).builtBy(prepare)
+    // Original SFM example scripts used in the round-trip tests.
+    testRuntimeOnly files(sfm).builtBy(prepare)
 }
-
-tasks.named('test', Test) {
-    useJUnitPlatform()
-}
-
-def generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {
-    def propertiesToExpand = [
-        minecraft_version_range: minecraft_version_range,
-        neo_version: neo_version,
-        loader_version_range: loader_version_range,
-        sfm_version: sfm_version,
-        mod_id: mod_id,
-        mod_name: mod_name,
-        mod_license: mod_license,
-        mod_version: mod_version
-    ]
-    inputs.properties propertiesToExpand
-    filteringCharset = 'UTF-8'
-    expand propertiesToExpand
-    from 'src/main/templates'
-    into layout.buildDirectory.dir('generated/sources/modMetadata')
-}
-
-sourceSets.main.resources.srcDir generateModMetadata
-neoForge.ideSyncTask generateModMetadata
-
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
+    options.compilerArgs.add('-proc:none')
+    options.release = 17
+}
+test {
+    useJUnitPlatform()
+    testLogging { events 'failed', 'skipped' }
+}
+processResources {
+    def vars = [neo_version:neo_version, mod_id:mod_id, mod_name:mod_name, mod_license:mod_license,
+                mod_version:mod_version, sfm_version:sfm_version]
+    inputs.properties vars
+    from('src/main/templates') { expand vars }
+}
+jar {
+    destinationDirectory = layout.buildDirectory.dir('dev')
+    manifest.attributes('MixinConfigs': "${mod_id}.mixins.json", 'Implementation-Version': mod_version)
+    from('LICENSE') { into 'META-INF' }
 }
 
-idea.module.downloadSources = true
+def runtimeJar = layout.buildDirectory.file("libs/${mod_id}-${mod_version}.jar")
+def reobf = tasks.register('reobfJar', Exec) {
+    dependsOn jar, prepare
+    inputs.files(jar.archiveFile, mappingTool, named, fart)
+    outputs.file(runtimeJar)
+    doFirst {
+        runtimeJar.get().asFile.parentFile.mkdirs()
+        commandLine javaExe, '-Xmx1G', '-cp', fart, mappingTool, cache, jar.archiveFile.get().asFile, runtimeJar.get().asFile
+    }
+}
+assemble.dependsOn reobf
+
+// Inspect the installable artifact, not the intermediate Mojang-named JAR.
+def verifyRelease = tasks.register('verifyRelease') {
+    dependsOn reobf
+    inputs.file(runtimeJar)
+    doLast {
+        new java.util.jar.JarFile(runtimeJar.get().asFile).withCloseable { jarFile ->
+            def read = { String name ->
+                def entry = jarFile.getJarEntry(name)
+                if (entry == null) throw new GradleException("Missing release entry: " + name)
+                jarFile.getInputStream(entry).withCloseable { it.bytes }
+            }
+            def json = { String name -> new JsonSlurper().parse(read(name)) }
+            def mixins = mod_id + '.mixins.json'
+            assert jarFile.manifest.mainAttributes.getValue('MixinConfigs') == mixins
+            def cfg = json(mixins)
+            assert cfg.compatibilityLevel == 'JAVA_17'
+            assert cfg.mixins == ['ASTBuilderMixin'] && cfg.client.size() == 5
+            (cfg.mixins + cfg.client).each { read(cfg.package.replace('.', '/') + '/' + it + '.class') }
+            assert json("assets/${mod_id}/lang/en_us.json").keySet() == json("assets/${mod_id}/lang/zh_cn.json").keySet()
+            assert json('pack.mcmeta').pack.pack_format == 15
+            def metadata = new String(read('META-INF/mods.toml'), 'UTF-8')
+            assert metadata.contains('[1.20.1]') && metadata.contains("[${neo_version}]") && metadata.contains("[${sfm_version}]")
+            assert !metadata.contains('${')
+            String prefix = mod_group_id.replace('.', '/') + '/'
+            jarFile.entries().each { entry ->
+                if (entry.name.endsWith('.class')) {
+                    assert entry.name.startsWith(prefix)
+                    def data = ByteBuffer.wrap(read(entry.name))
+                    assert data.getShort(4) == 0 && data.getShort(6) == 61
+                }
+            }
+            def editor = new String(read(prefix + 'client/editor/BlockEditorScreen.class'), 'ISO-8859-1')
+            assert ['m_7856_', 'm_88315_', 'm_6050_'].every { editor.contains(it) }
+        }
+    }
+}
+check.dependsOn verifyRelease

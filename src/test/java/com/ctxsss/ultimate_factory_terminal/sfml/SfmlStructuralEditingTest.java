@@ -67,9 +67,9 @@ class SfmlStructuralEditingTest {
                 END
                 """;
         var doc = Sfml.parse(source);
-        var trigger = (Trigger) doc.blocks().getFirst();
+        var trigger = (Trigger) doc.blocks().get(0);
         var body = new Container(trigger, Branch.BODY);
-        var output = trigger.body().getLast();
+        var output = trigger.body().get(trigger.body().size() - 1);
 
         // Drag OUTPUT TO b to index 0 (above comment and unsupported IF).
         var moved = doc.move(output, body, 0);
@@ -83,7 +83,7 @@ class SfmlStructuralEditingTest {
                     END
                 END
                 """, moved.render());
-        assertThrows(IllegalArgumentException.class, () -> doc.move(trigger.body().getFirst(), body, 3));
+        assertThrows(IllegalArgumentException.class, () -> doc.move(trigger.body().get(0), body, 3));
         assertThrows(IllegalArgumentException.class, () -> doc.move(trigger.body().get(2), body, 0));
     }
 
@@ -106,7 +106,7 @@ class SfmlStructuralEditingTest {
         var doc = Sfml.parse(source);
         var t1 = (Trigger) doc.blocks().get(0);
         var t2 = (Trigger) doc.blocks().get(1);
-        var cond = (Conditional) t1.body().getFirst();
+        var cond = (Conditional) t1.body().get(0);
         var rawBefore = cond.thenBranch().get(1);
         assertInstanceOf(RawCodeBlock.class, rawBefore);
 
@@ -135,20 +135,20 @@ class SfmlStructuralEditingTest {
                 END
                 """;
         var doc = Sfml.parse(source);
-        var cond = (Conditional) ((Trigger) doc.blocks().getFirst()).body().getFirst();
+        var cond = (Conditional) ((Trigger) doc.blocks().get(0)).body().get(0);
         var withElse = doc.addElse(cond);
-        var condWithElse = (Conditional) ((Trigger) withElse.blocks().getFirst()).body().getFirst();
+        var condWithElse = (Conditional) ((Trigger) withElse.blocks().get(0)).body().get(0);
         assertTrue(condWithElse.elseBranch().isPresent());
         assertTrue(withElse.canRemoveElse(condWithElse));
 
         var inserted = withElse.insert(new Container(condWithElse, Branch.ELSE), 0, new Forget(List.of()));
-        var condWithForget = (Conditional) ((Trigger) inserted.blocks().getFirst()).body().getFirst();
+        var condWithForget = (Conditional) ((Trigger) inserted.blocks().get(0)).body().get(0);
         var removedElse = inserted.removeElse(condWithForget);
-        assertTrue(((Conditional) ((Trigger) removedElse.blocks().getFirst()).body().getFirst()).elseBranch().isEmpty());
+        assertTrue(((Conditional) ((Trigger) removedElse.blocks().get(0)).body().get(0)).elseBranch().isEmpty());
 
         // Conditional with comment inside ELSE cannot have ELSE or itself removed.
         var lockedDoc = Sfml.parse("EVERY 20 TICKS DO\n    IF a HAS > 0 THEN\n        FORGET\n    ELSE\n        -- locked\n    END\nEND");
-        var lockedCond = (Conditional) ((Trigger) lockedDoc.blocks().getFirst()).body().getFirst();
+        var lockedCond = (Conditional) ((Trigger) lockedDoc.blocks().get(0)).body().get(0);
         assertFalse(lockedDoc.canRemoveElse(lockedCond));
         assertFalse(lockedDoc.canRemove(lockedCond));
         assertThrows(IllegalArgumentException.class, () -> lockedDoc.removeElse(lockedCond));
@@ -167,8 +167,8 @@ class SfmlStructuralEditingTest {
                 """);
         var name = doc.blocks().get(0);
         var trigger = (Trigger) doc.blocks().get(1);
-        var cond = (Conditional) trigger.body().getFirst();
-        var stmt = cond.thenBranch().getFirst();
+        var cond = (Conditional) trigger.body().get(0);
+        var stmt = cond.thenBranch().get(0);
 
         // Cycle: cannot move conditional into its own THEN branch.
         assertFalse(doc.canMove(cond, new Container(cond, Branch.THEN), 0));
@@ -204,23 +204,23 @@ class SfmlStructuralEditingTest {
     @Test
     void inlineRemovalNeverGluesTokensTogether() {
         var doc = Sfml.parse("EVERY 20 TICKS DO INPUT FROM a OUTPUT TO b END");
-        var trigger = (Trigger) doc.blocks().getFirst();
-        var removed = doc.remove(trigger.body().getFirst());
+        var trigger = (Trigger) doc.blocks().get(0);
+        var removed = doc.remove(trigger.body().get(0));
         assertTrue(removed.isSyntaxValid());
-        assertEquals("OUTPUT TO b", ((Trigger) removed.blocks().getFirst()).body().getFirst().toString().contains("OUTPUT")
+        assertEquals("OUTPUT TO b", ((Trigger) removed.blocks().get(0)).body().get(0).toString().contains("OUTPUT")
                 ? "OUTPUT TO b" : "");
-        assertEquals(1, ((Trigger) removed.blocks().getFirst()).body().size());
+        assertEquals(1, ((Trigger) removed.blocks().get(0)).body().size());
     }
 
     @Test
     void insertAndEditCommentPreservesSurroundingCode() {
         var doc = Sfml.parse("EVERY 20 TICKS DO\n    INPUT FROM a\nEND\n");
-        var trigger = (Trigger) doc.blocks().getFirst();
+        var trigger = (Trigger) doc.blocks().get(0);
         var withComment = doc.insertComment(new Container(trigger, Branch.BODY), 0, "中文注释\n第二行");
         assertTrue(withComment.isSyntaxValid());
         assertTrue(withComment.render().contains("-- 中文注释\n    -- 第二行\n    INPUT FROM a"));
 
-        var comment = (RawCodeBlock) ((Trigger) withComment.blocks().getFirst()).body().getFirst();
+        var comment = (RawCodeBlock) ((Trigger) withComment.blocks().get(0)).body().get(0);
         assertEquals(COMMENT, comment.reason());
         var edited = withComment.replaceComment(comment, "已修改");
         assertTrue(edited.isSyntaxValid());
@@ -228,11 +228,11 @@ class SfmlStructuralEditingTest {
         assertTrue(edited.render().contains("INPUT FROM a"));
 
         var unsupported = Sfml.parse("EVERY 20 TICKS DO IF (TRUE AND FALSE) THEN FORGET END END");
-        var raw = (RawCodeBlock) ((Trigger) unsupported.blocks().getFirst()).body().getFirst();
+        var raw = (RawCodeBlock) ((Trigger) unsupported.blocks().get(0)).body().get(0);
         assertThrows(IllegalArgumentException.class, () -> unsupported.replaceComment(raw, "nope"));
         assertThrows(IllegalArgumentException.class, () -> unsupported.removeComment(raw));
 
-        var removed = edited.removeComment((RawCodeBlock) ((Trigger) edited.blocks().getFirst()).body().getFirst());
+        var removed = edited.removeComment((RawCodeBlock) ((Trigger) edited.blocks().get(0)).body().get(0));
         assertTrue(removed.isSyntaxValid());
         assertFalse(removed.render().contains("-- 已修改"));
         assertTrue(removed.render().contains("INPUT FROM a"));
@@ -248,7 +248,7 @@ class SfmlStructuralEditingTest {
         var overclocked = doc.overclockTrigger(trigger, 1, 32367);
         assertTrue(overclocked.isSyntaxValid());
         assertEquals(21, overclocked.blocks().size()); // NAME + 20 triggers
-        var lastTrigger = (Trigger) overclocked.blocks().getLast();
+        var lastTrigger = (Trigger) overclocked.blocks().get(overclocked.blocks().size() - 1);
         assertEquals(new Timer(20, Unit.TICKS, 19), lastTrigger.event());
         assertEquals(20, overclocked.countStaggeredGroup(lastTrigger));
         assertTrue(overclocked.render().contains("EVERY 20 + 19 TICKS DO"));
@@ -269,7 +269,7 @@ class SfmlStructuralEditingTest {
 
         // GLOBAL offset remains UNSUPPORTED
         var global = Sfml.parse("EVERY 20 GLOBAL + 1 TICKS DO FORGET END");
-        assertInstanceOf(RawCodeBlock.class, global.blocks().getFirst());
+        assertInstanceOf(RawCodeBlock.class, global.blocks().get(0));
     }
 
     @Test

@@ -1,29 +1,17 @@
-# Ultimate Factory Terminal
-
-[![GitHub Release](https://img.shields.io/github/v/release/ctxsss/ultimate_factory_terminal?logo=github&color=2563eb)](https://github.com/ctxsss/ultimate_factory_terminal/releases/latest)
-[![CurseForge 下载量](https://img.shields.io/curseforge/dt/1912191?logo=curseforge&label=CurseForge&color=f16436)](https://www.curseforge.com/minecraft/mc-mods/ultimate-factory-terminal)
-[![构建状态](https://github.com/ctxsss/ultimate_factory_terminal/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/ctxsss/ultimate_factory_terminal/actions/workflows/build.yml)
-[![MIT 许可证](https://img.shields.io/badge/License-MIT-64748b)](LICENSE)
-
-[![Minecraft 1.21.1](https://img.shields.io/badge/Minecraft-1.21.1-43853d)](#安装)
-[![NeoForge 21.1.269+](https://img.shields.io/badge/NeoForge-21.1.269%2B-e87524)](https://neoforged.net/)
-[![SFM 4.34.0](https://img.shields.io/badge/SFM-4.34.0-8250df)](https://modrinth.com/mod/super-factory-manager/version/HWz24fIm)
-[![Java 21](https://img.shields.io/badge/Java-21-007396)](#安装)
+# Ultimate Factory Terminal · Minecraft 1.20.1 NeoForge
 
 **用积木编写 Super Factory Manager 程序，随时切回 SFML 源码。**
 
 想让熔炉每秒收到一批矿石？在游戏里拖入一个定时触发器，接上输入和输出积木，选好箱子标签和熔炉朝向，就能让 SFM 执行这条生产线。已有的手写脚本也可以直接打开，边看积木边改代码。
 
-[下载 v1.0](https://github.com/ctxsss/ultimate_factory_terminal/releases/tag/v1.0) · [下载必需的 SFM 4.34.0](https://modrinth.com/mod/super-factory-manager/version/HWz24fIm) · [反馈问题](https://github.com/ctxsss/ultimate_factory_terminal/issues)
-
 ## 安装
 
-| 组件 | v1.0 要求 |
+| 组件 | 移植版要求 |
 | --- | --- |
-| Minecraft Java 版 | 1.21.1 |
-| NeoForge | 21.1.269 或更高的 21.1.x 版本 |
-| Super Factory Manager | 4.34.0，需单独安装 |
-| Java | 21 |
+| Minecraft Java 版 | 1.20.1 |
+| NeoForge | [47.1.106](https://maven.neoforged.net/releases/net/neoforged/forge/1.20.1-47.1.106/) |
+| Super Factory Manager | [4.34.0 · MC1.20.1](https://modrinth.com/mod/super-factory-manager/version/qekx2X3I)，需单独安装 |
+| Java | 17 |
 
 把 Ultimate Factory Terminal 和 SFM 的两个 JAR 放进游戏实例的 `mods` 文件夹。**联机时，服务器和每位玩家都要安装这两个模组。**
 
@@ -80,6 +68,10 @@ minTickInterval = 1
 
 ## 从源码构建
 
-使用 JDK 21，在项目根目录执行 `.\gradlew.bat build`（Windows）或 `./gradlew build`（Linux / macOS）。构建会运行单元测试，成品位于 `build/libs/`。
+使用 JDK 17，在项目根目录执行 `.\gradlew.bat build`（Windows）或 `./gradlew build`（Linux / macOS）。构建会运行单元测试，成品位于 `build/libs/`。
+
+首次构建需要网络。Gradle Wrapper 会使用 Gradle 9.2.1。构建在项目的 `.gradle/` 中安装隔离的 NeoForge 客户端开发依赖，使用官方映射编译并重新映射成发行版。只安装 `build/libs/` 下的 JAR。`build/dev/` 里的中间产物只适用于映射后的开发环境。项目不会读写现有游戏目录。
+
+这一代 NeoForge 的 Maven 坐标是 `net.neoforged:forge:1.20.1-47.1.106`，运行时模组 ID 仍为 `forge`。依赖范围按已验证的版本锁定。请勿混用 1.21.1 的 UFT 或 SFM。原项目的阶段性开发记录位于 `docs/history/`，其中的版本号仅用于追溯。
 
 本项目采用 [MIT 许可证](LICENSE)。感谢 TeamDman 和 [Super Factory Manager](https://github.com/TeamDman/SuperFactoryManager) 的贡献者。

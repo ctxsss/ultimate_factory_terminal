@@ -12,68 +12,69 @@ public final class BlockDisplayFormatter {
     private BlockDisplayFormatter() {}
 
     public static String[] labels(Block block) {
-        return switch (block) {
-            case Block.Name name -> new String[]{
-                    Component.translatable("uft.block.name").getString() + " \"" + truncate(name.value(), 40) + "\"",
+        if (block instanceof Block.Name name) {
+            return new String[]{
+                Component.translatable("uft.block.name").getString() + " \"" + truncate(name.value(), 40) + "\"",
+                ""
+            };
+        } else if (block instanceof Block.Trigger trigger) {
+            if (trigger.event() instanceof Block.Timer timer) {
+                return new String[]{
+                    Component.translatable(timer.offset() > 0
+                            ? "uft.block.trigger.timer_offset" : "uft.block.trigger.timer",
+                            timer.offset() > 0
+                                    ? new Object[]{timer.interval(), timer.offset(),
+                                    Component.translatable(timer.unit() == Block.Unit.SECONDS
+                                            ? "uft.unit.seconds" : "uft.unit.ticks")}
+                                    : new Object[]{timer.interval(),
+                                    Component.translatable(timer.unit() == Block.Unit.SECONDS
+                                            ? "uft.unit.seconds" : "uft.unit.ticks")}).getString(),
                     ""
-            };
-            case Block.Trigger trigger -> switch (trigger.event()) {
-                case Block.Timer timer -> new String[]{
-                        Component.translatable(timer.offset() > 0
-                                ? "uft.block.trigger.timer_offset" : "uft.block.trigger.timer",
-                                timer.offset() > 0
-                                        ? new Object[]{timer.interval(), timer.offset(),
-                                        Component.translatable(timer.unit() == Block.Unit.SECONDS
-                                                ? "uft.unit.seconds" : "uft.unit.ticks")}
-                                        : new Object[]{timer.interval(),
-                                        Component.translatable(timer.unit() == Block.Unit.SECONDS
-                                                ? "uft.unit.seconds" : "uft.unit.ticks")}).getString(),
-                        ""
                 };
-                case Block.Pulse ignored -> new String[]{
-                        Component.translatable("uft.block.trigger.redstone").getString(),
-                        ""
+            } else if (trigger.event() instanceof Block.Pulse ignored) {
+                return new String[]{
+                    Component.translatable("uft.block.trigger.redstone").getString(),
+                    ""
                 };
-            };
-            case Block.Transfer io -> {
-                String dir = Component.translatable(io.direction() == Block.Direction.INPUT
-                        ? "uft.block.input" : "uft.block.output").getString();
-                StringJoiner top = new StringJoiner(" ");
-                top.add(dir);
-                if (!io.limits().isEmpty()) {
-                    top.add(summarizeLimits(io.limits()));
-                }
-                if (!io.except().isEmpty()) {
-                    top.add("EXCEPT " + truncate(String.join(", ", io.except()), 28));
-                }
-                StringJoiner bottom = new StringJoiner(" ");
-                bottom.add(io.direction() == Block.Direction.INPUT ? "FROM" : "TO");
-                if (io.emptySlotsOnly()) bottom.add("EMPTY SLOTS IN");
-                if (io.each()) bottom.add("EACH");
-                bottom.add(summarizeAccess(io.access()));
-                yield new String[]{truncate(top.toString(), 64), truncate(bottom.toString(), 68)};
             }
-            case Block.Conditional cond -> {
-                Block.Has has = cond.condition();
-                String top = Component.translatable("uft.block.if_has",
-                        summarizeAccess(has.access()),
-                        has.comparison().symbol(),
-                        has.amount()).getString();
-                StringJoiner bottom = new StringJoiner(" ");
-                String filter = summarizeFilter(has.filter());
-                if (!filter.isEmpty()) bottom.add(filter);
-                if (!has.except().isEmpty()) {
-                    bottom.add("EXCEPT " + truncate(String.join(", ", has.except()), 24));
-                }
-                yield new String[]{truncate(top, 64), truncate(bottom.toString(), 68)};
+            throw new IllegalStateException("Unknown SFML node: " + trigger.event());
+        } else if (block instanceof Block.Transfer io) {
+            String dir = Component.translatable(io.direction() == Block.Direction.INPUT
+                    ? "uft.block.input" : "uft.block.output").getString();
+            StringJoiner top = new StringJoiner(" ");
+            top.add(dir);
+            if (!io.limits().isEmpty()) {
+                top.add(summarizeLimits(io.limits()));
             }
-            case Block.Forget forget -> {
-                String detail = forget.labels().isEmpty()
-                        ? Component.translatable("uft.block.forget.all").getString()
-                        : truncate(String.join(", ", forget.labels()), 48);
-                yield new String[]{Component.translatable("uft.block.forget").getString() + " " + detail, ""};
+            if (!io.except().isEmpty()) {
+                top.add("EXCEPT " + truncate(String.join(", ", io.except()), 28));
             }
-            case RawCodeBlock raw -> switch (raw.reason()) {
+            StringJoiner bottom = new StringJoiner(" ");
+            bottom.add(io.direction() == Block.Direction.INPUT ? "FROM" : "TO");
+            if (io.emptySlotsOnly()) bottom.add("EMPTY SLOTS IN");
+            if (io.each()) bottom.add("EACH");
+            bottom.add(summarizeAccess(io.access()));
+            return new String[]{truncate(top.toString(), 64), truncate(bottom.toString(), 68)};
+        } else if (block instanceof Block.Conditional cond) {
+            Block.Has has = cond.condition();
+            String top = Component.translatable("uft.block.if_has",
+                    summarizeAccess(has.access()),
+                    has.comparison().symbol(),
+                    has.amount()).getString();
+            StringJoiner bottom = new StringJoiner(" ");
+            String filter = summarizeFilter(has.filter());
+            if (!filter.isEmpty()) bottom.add(filter);
+            if (!has.except().isEmpty()) {
+                bottom.add("EXCEPT " + truncate(String.join(", ", has.except()), 24));
+            }
+            return new String[]{truncate(top, 64), truncate(bottom.toString(), 68)};
+        } else if (block instanceof Block.Forget forget) {
+            String detail = forget.labels().isEmpty()
+                    ? Component.translatable("uft.block.forget.all").getString()
+                    : truncate(String.join(", ", forget.labels()), 48);
+            return new String[]{Component.translatable("uft.block.forget").getString() + " " + detail, ""};
+        } else if (block instanceof RawCodeBlock raw) {
+            return switch (raw.reason()) {
                 case COMMENT -> new String[]{
                         Component.translatable("uft.block.raw.comment").getString(),
                         singleLinePreview(raw.text(), 56)
@@ -91,44 +92,57 @@ public final class BlockDisplayFormatter {
                         singleLinePreview(raw.text(), 56)
                 };
             };
-        };
+        }
+        throw new IllegalStateException("Unknown SFML node: " + block);
     }
 
     public static int fillColor(Block block) {
-        return switch (block) {
-            case Block.Name ignored -> 0xFF2B7A78;
-            case Block.Trigger trigger -> trigger.event() instanceof Block.Pulse ? 0xFFB85D19 : 0xFFC47D18;
-            case Block.Transfer io -> io.direction() == Block.Direction.INPUT ? 0xFF2D6CB4 : 0xFF6B4CA5;
-            case Block.Conditional ignored -> 0xFF8E7A20;
-            case Block.Forget ignored -> 0xFF5B6472;
-            case RawCodeBlock raw -> switch (raw.reason()) {
+        if (block instanceof Block.Name ignored) {
+            return 0xFF2B7A78;
+        } else if (block instanceof Block.Trigger trigger) {
+            return trigger.event() instanceof Block.Pulse ? 0xFFB85D19 : 0xFFC47D18;
+        } else if (block instanceof Block.Transfer io) {
+            return io.direction() == Block.Direction.INPUT ? 0xFF2D6CB4 : 0xFF6B4CA5;
+        } else if (block instanceof Block.Conditional ignored) {
+            return 0xFF8E7A20;
+        } else if (block instanceof Block.Forget ignored) {
+            return 0xFF5B6472;
+        } else if (block instanceof RawCodeBlock raw) {
+            return switch (raw.reason()) {
                 case COMMENT -> 0xFF34473E;
                 case BOM -> 0xFF3D3D4A;
                 case UNSUPPORTED -> 0xFF7A2E2E;
                 case INVALID_SOURCE -> 0xFF8B1E1E;
             };
-        };
+        }
+        throw new IllegalStateException("Unknown SFML node: " + block);
     }
 
     public static int borderColor(Block block) {
-        return switch (block) {
-            case Block.Name ignored -> 0xFF4FB0AC;
-            case Block.Trigger trigger -> trigger.event() instanceof Block.Pulse ? 0xFFEC8D43 : 0xFFF2AA43;
-            case Block.Transfer io -> io.direction() == Block.Direction.INPUT ? 0xFF5CA0F2 : 0xFF9F7CE0;
-            case Block.Conditional ignored -> 0xFFD4BC48;
-            case Block.Forget ignored -> 0xFF8A94A3;
-            case RawCodeBlock raw -> switch (raw.reason()) {
+        if (block instanceof Block.Name ignored) {
+            return 0xFF4FB0AC;
+        } else if (block instanceof Block.Trigger trigger) {
+            return trigger.event() instanceof Block.Pulse ? 0xFFEC8D43 : 0xFFF2AA43;
+        } else if (block instanceof Block.Transfer io) {
+            return io.direction() == Block.Direction.INPUT ? 0xFF5CA0F2 : 0xFF9F7CE0;
+        } else if (block instanceof Block.Conditional ignored) {
+            return 0xFFD4BC48;
+        } else if (block instanceof Block.Forget ignored) {
+            return 0xFF8A94A3;
+        } else if (block instanceof RawCodeBlock raw) {
+            return switch (raw.reason()) {
                 case COMMENT -> 0xFF648C79;
                 case BOM -> 0xFF73738A;
                 case UNSUPPORTED -> 0xFFFF7043;
                 case INVALID_SOURCE -> 0xFFFF5252;
             };
-        };
+        }
+        throw new IllegalStateException("Unknown SFML node: " + block);
     }
 
     private static String summarizeLimits(List<Block.Limit> limits) {
-        if (limits.size() == 1) return summarizeLimit(limits.getFirst());
-        return summarizeLimit(limits.getFirst()) + " (+" + (limits.size() - 1) + ")";
+        if (limits.size() == 1) return summarizeLimit(limits.get(0));
+        return summarizeLimit(limits.get(0)) + " (+" + (limits.size() - 1) + ")";
     }
 
     private static String summarizeLimit(Block.Limit limit) {
@@ -157,7 +171,7 @@ public final class BlockDisplayFormatter {
             j.add("RR:" + access.rotation().name());
         }
         if (!access.sides().isEmpty()) {
-            if (access.sides().size() == 1 && access.sides().getFirst() == Block.Side.EACH) {
+            if (access.sides().size() == 1 && access.sides().get(0) == Block.Side.EACH) {
                 j.add("EACH SIDE");
             } else {
                 j.add(String.join(",", access.sides().stream().map(Enum::name).toList()) + " SIDE");

@@ -117,7 +117,7 @@ public final class LabelAutoComplete {
         List<String> result = new ArrayList<>(prefix.size() + contains.size());
         result.addAll(prefix);
         result.addAll(contains);
-        if (hideExactSoleMatch && result.size() == 1 && result.getFirst().equals(q)) {
+        if (hideExactSoleMatch && result.size() == 1 && result.get(0).equals(q)) {
             return List.of();
         }
         return List.copyOf(result);

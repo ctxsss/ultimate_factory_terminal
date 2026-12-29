@@ -355,60 +355,57 @@ public final class ParameterInspector {
         rotation = Block.Rotation.NONE;
         labelsBox = null;
         duplicateCountBox = makeBox(font, 4, "1");
-        switch (block) {
-            case Block.Name name -> nameBox = makeBox(font, 512, name.value());
-            case Block.Trigger trigger -> {
-                if (trigger.event() instanceof Block.Timer timer) {
-                    triggerPulse = false;
-                    intervalBox = makeBox(font, 16, Integer.toString(timer.interval()));
-                    offsetBox = makeBox(font, 16, Integer.toString(timer.offset()));
-                    triggerUnit = timer.unit();
-                } else {
-                    triggerPulse = true;
-                    intervalBox = makeBox(font, 16, "20");
-                    offsetBox = makeBox(font, 16, "0");
-                    triggerUnit = Block.Unit.TICKS;
-                }
+        if (block instanceof Block.Name name) {
+            nameBox = makeBox(font, 512, name.value());
+        } else if (block instanceof Block.Trigger trigger) {
+            if (trigger.event() instanceof Block.Timer timer) {
+                triggerPulse = false;
+                intervalBox = makeBox(font, 16, Integer.toString(timer.interval()));
+                offsetBox = makeBox(font, 16, Integer.toString(timer.offset()));
+                triggerUnit = timer.unit();
+            } else {
+                triggerPulse = true;
+                intervalBox = makeBox(font, 16, "20");
+                offsetBox = makeBox(font, 16, "0");
+                triggerUnit = Block.Unit.TICKS;
             }
-            case Block.Transfer io -> {
-                transferDirection = io.direction();
-                transferEach = io.each();
-                emptySlotsOnly = io.emptySlotsOnly();
-                for (Block.Limit limit : io.limits()) {
-                    limitEditors.add(new LimitEditor(font, limit));
-                }
-                clampSelectedLimit();
-                exceptBox = makeSuggestBox(font, 1024,
-                        BlockFormCodec.formatResources(io.except(), ", "), SuggestionMode.RESOURCE);
-                loadAccess(io.access());
+        } else if (block instanceof Block.Transfer io) {
+            transferDirection = io.direction();
+            transferEach = io.each();
+            emptySlotsOnly = io.emptySlotsOnly();
+            for (Block.Limit limit : io.limits()) {
+                limitEditors.add(new LimitEditor(font, limit));
             }
-            case Block.Conditional cond -> {
-                Block.Has has = cond.condition();
-                condComparison = has.comparison();
-                condAmountBox = makeBox(font, 32, Long.toString(has.amount()));
-                condResourcesBox = makeSuggestBox(font, 1024,
-                        BlockFormCodec.formatResources(has.filter().resources(), " OR "), SuggestionMode.RESOURCE);
-                if (has.filter().tag().isPresent()) {
-                    Block.Tag tag = has.filter().tag().get();
-                    condTagMode = tag.without() ? 2 : 1;
-                    condTagBox = makeSuggestBox(font, 256, tag.matcher(), SuggestionMode.TAG);
-                } else {
-                    condTagMode = 0;
-                    condTagBox = makeSuggestBox(font, 256, "", SuggestionMode.TAG);
-                }
-                exceptBox = makeSuggestBox(font, 1024,
-                        BlockFormCodec.formatResources(has.except(), ", "), SuggestionMode.RESOURCE);
-                loadAccess(has.access());
+            clampSelectedLimit();
+            exceptBox = makeSuggestBox(font, 1024,
+                    BlockFormCodec.formatResources(io.except(), ", "), SuggestionMode.RESOURCE);
+            loadAccess(io.access());
+        } else if (block instanceof Block.Conditional cond) {
+            Block.Has has = cond.condition();
+            condComparison = has.comparison();
+            condAmountBox = makeBox(font, 32, Long.toString(has.amount()));
+            condResourcesBox = makeSuggestBox(font, 1024,
+                    BlockFormCodec.formatResources(has.filter().resources(), " OR "), SuggestionMode.RESOURCE);
+            if (has.filter().tag().isPresent()) {
+                Block.Tag tag = has.filter().tag().get();
+                condTagMode = tag.without() ? 2 : 1;
+                condTagBox = makeSuggestBox(font, 256, tag.matcher(), SuggestionMode.TAG);
+            } else {
+                condTagMode = 0;
+                condTagBox = makeSuggestBox(font, 256, "", SuggestionMode.TAG);
             }
-            case Block.Forget forget -> labelsBox = makeSuggestBox(font, 1024,
-                    BlockFormCodec.formatLabels(forget.labels()), SuggestionMode.LABEL);
-            case RawCodeBlock raw -> {
-                if (raw.reason() == RawCodeBlock.Reason.COMMENT) {
-                    String stripped = raw.text().replaceFirst("^--\\s?", "");
-                    commentBox = makeBox(font, 1024, stripped);
-                } else {
-                    commentBox = null;
-                }
+            exceptBox = makeSuggestBox(font, 1024,
+                    BlockFormCodec.formatResources(has.except(), ", "), SuggestionMode.RESOURCE);
+            loadAccess(has.access());
+        } else if (block instanceof Block.Forget forget) {
+            labelsBox = makeSuggestBox(font, 1024,
+                BlockFormCodec.formatLabels(forget.labels()), SuggestionMode.LABEL);
+        } else if (block instanceof RawCodeBlock raw) {
+            if (raw.reason() == RawCodeBlock.Reason.COMMENT) {
+                String stripped = raw.text().replaceFirst("^--\\s?", "");
+                commentBox = makeBox(font, 1024, stripped);
+            } else {
+                commentBox = null;
             }
         }
     }
@@ -416,7 +413,7 @@ public final class ParameterInspector {
     private void loadAccess(Block.Access access) {
         labelsBox = makeSuggestBox(font, 1024, BlockFormCodec.formatLabels(access.labels()), SuggestionMode.LABEL);
         rotation = access.rotation();
-        if (access.sides().size() == 1 && access.sides().getFirst() == Block.Side.EACH) {
+        if (access.sides().size() == 1 && access.sides().get(0) == Block.Side.EACH) {
             eachSide = true;
         } else {
             selectedSides.addAll(access.sides());
@@ -574,126 +571,121 @@ public final class ParameterInspector {
         int innerW = Math.max(80, width - PAD * 2 - 6);
         int cursorY = PAD;
 
-        switch (target) {
-            case Block.Name ignored -> cursorY = addLabeledField("uft.field.name", nameBox, cursorY, innerW);
-            case Block.Trigger trigger -> {
-                Component modeLabel = Component.translatable(triggerPulse
-                        ? "uft.field.trigger.mode_pulse" : "uft.field.trigger.mode_timer");
-                Button modeBtn = Button.builder(modeLabel, btn -> {
-                    triggerPulse = !triggerPulse;
+        if (target instanceof Block.Name ignored) {
+            cursorY = addLabeledField("uft.field.name", nameBox, cursorY, innerW);
+        } else if (target instanceof Block.Trigger trigger) {
+            Component modeLabel = Component.translatable(triggerPulse
+                    ? "uft.field.trigger.mode_pulse" : "uft.field.trigger.mode_timer");
+            Button modeBtn = Button.builder(modeLabel, btn -> {
+                triggerPulse = !triggerPulse;
+                rebuildWidgets(false);
+            }).bounds(0, 0, innerW, FIELD_H).build();
+            cursorY = addLabeledField("uft.field.trigger.mode", modeBtn, cursorY, innerW);
+
+            if (!triggerPulse) {
+                int half = (innerW - 4) / 2;
+                intervalBox.setWidth(half);
+                offsetBox.setWidth(half);
+                cursorY = addPair("uft.field.trigger.interval_offset", intervalBox, offsetBox, cursorY, half);
+                Component unitLabel = Component.translatable(triggerUnit == Block.Unit.SECONDS
+                        ? "uft.unit.seconds" : "uft.unit.ticks");
+                Button unitBtn = Button.builder(unitLabel, btn -> {
+                    triggerUnit = triggerUnit == Block.Unit.TICKS ? Block.Unit.SECONDS : Block.Unit.TICKS;
                     rebuildWidgets(false);
                 }).bounds(0, 0, innerW, FIELD_H).build();
-                cursorY = addLabeledField("uft.field.trigger.mode", modeBtn, cursorY, innerW);
+                cursorY = addLabeledField("uft.field.trigger.unit", unitBtn, cursorY, innerW);
 
-                if (!triggerPulse) {
-                    int half = (innerW - 4) / 2;
-                    intervalBox.setWidth(half);
-                    offsetBox.setWidth(half);
-                    cursorY = addPair("uft.field.trigger.interval_offset", intervalBox, offsetBox, cursorY, half);
-                    Component unitLabel = Component.translatable(triggerUnit == Block.Unit.SECONDS
-                            ? "uft.unit.seconds" : "uft.unit.ticks");
-                    Button unitBtn = Button.builder(unitLabel, btn -> {
-                        triggerUnit = triggerUnit == Block.Unit.TICKS ? Block.Unit.SECONDS : Block.Unit.TICKS;
-                        rebuildWidgets(false);
-                    }).bounds(0, 0, innerW, FIELD_H).build();
-                    cursorY = addLabeledField("uft.field.trigger.unit", unitBtn, cursorY, innerW);
-
-                    // Hint showing active server-controlled minimum tick interval.
-                    int activeMin = UftServerConfig.effectiveMinInterval(20);
-                    String hintKey = activeMin < 20 ? "uft.hint.high_freq_enabled" : "uft.hint.high_freq_disabled";
-                    Button infoBtn = Button.builder(Component.translatable(hintKey, activeMin), b -> {})
-                            .bounds(0, 0, innerW, 16).build();
-                    infoBtn.active = false;
-                    cursorY = addRow(null, infoBtn, cursorY, 16, true, 0);
-                }
-
-                cursorY += 4;
-                cursorY = addDuplicateSection(trigger, cursorY, innerW);
+                // Hint showing active server-controlled minimum tick interval.
+                int activeMin = UftServerConfig.effectiveMinInterval(20);
+                String hintKey = activeMin < 20 ? "uft.hint.high_freq_enabled" : "uft.hint.high_freq_disabled";
+                Button infoBtn = Button.builder(Component.translatable(hintKey, activeMin), b -> {})
+                        .bounds(0, 0, innerW, 16).build();
+                infoBtn.active = false;
+                cursorY = addRow(null, infoBtn, cursorY, 16, true, 0);
             }
-            case Block.Transfer ignored -> {
-                Button dirBtn = Button.builder(Component.literal(transferDirection.name()), btn -> {
-                    transferDirection = transferDirection == Block.Direction.INPUT
-                            ? Block.Direction.OUTPUT : Block.Direction.INPUT;
-                    if (transferDirection == Block.Direction.INPUT) emptySlotsOnly = false;
-                    rebuildWidgets(false);
-                }).bounds(0, 0, innerW, FIELD_H).build();
-                cursorY = addLabeledField("uft.field.direction", dirBtn, cursorY, innerW);
 
-                Button eachBtn = toggleButton("uft.field.each_label", transferEach, () -> {
-                    transferEach = !transferEach;
+            cursorY += 4;
+            cursorY = addDuplicateSection(trigger, cursorY, innerW);
+        } else if (target instanceof Block.Transfer ignored) {
+            Button dirBtn = Button.builder(Component.literal(transferDirection.name()), btn -> {
+                transferDirection = transferDirection == Block.Direction.INPUT
+                        ? Block.Direction.OUTPUT : Block.Direction.INPUT;
+                if (transferDirection == Block.Direction.INPUT) emptySlotsOnly = false;
+                rebuildWidgets(false);
+            }).bounds(0, 0, innerW, FIELD_H).build();
+            cursorY = addLabeledField("uft.field.direction", dirBtn, cursorY, innerW);
+
+            Button eachBtn = toggleButton("uft.field.each_label", transferEach, () -> {
+                transferEach = !transferEach;
+                rebuildWidgets(false);
+            }, innerW);
+            cursorY = addRow(null, eachBtn, cursorY, FIELD_H, true, 0);
+
+            if (transferDirection == Block.Direction.OUTPUT) {
+                Button emptyBtn = toggleButton("uft.field.empty_slots_in", emptySlotsOnly, () -> {
+                    emptySlotsOnly = !emptySlotsOnly;
                     rebuildWidgets(false);
                 }, innerW);
-                cursorY = addRow(null, eachBtn, cursorY, FIELD_H, true, 0);
-
-                if (transferDirection == Block.Direction.OUTPUT) {
-                    Button emptyBtn = toggleButton("uft.field.empty_slots_in", emptySlotsOnly, () -> {
-                        emptySlotsOnly = !emptySlotsOnly;
-                        rebuildWidgets(false);
-                    }, innerW);
-                    cursorY = addRow(null, emptyBtn, cursorY, FIELD_H, true, 0);
-                }
-
-                cursorY += 4;
-                cursorY = addLimitSelectorSection(cursorY, innerW);
-
-                cursorY = addLabeledField("uft.field.except", exceptBox, cursorY, innerW);
-                cursorY += 4;
-                cursorY = addAccessFields(cursorY, innerW);
-                cursorY += 4;
-                cursorY = addDuplicateSection(ignored, cursorY, innerW);
+                cursorY = addRow(null, emptyBtn, cursorY, FIELD_H, true, 0);
             }
-            case Block.Conditional cond -> {
-                cursorY = addAccessFields(cursorY, innerW);
-                cursorY += 4;
-                int half = (innerW - 4) / 2;
-                Button cmpBtn = Button.builder(Component.literal("HAS " + condComparison.symbol()), btn -> {
-                    Block.Comparison[] values = Block.Comparison.values();
-                    condComparison = values[(condComparison.ordinal() + 1) % values.length];
-                    rebuildWidgets(false);
-                }).bounds(0, 0, half, FIELD_H).build();
-                condAmountBox.setWidth(half);
-                cursorY = addPair("uft.field.condition", cmpBtn, condAmountBox, cursorY, half);
 
-                cursorY = addLabeledField("uft.field.resources", condResourcesBox, cursorY, innerW);
-                Button tagModeBtn = Button.builder(tagModeLabel(condTagMode), btn -> {
-                    condTagMode = (condTagMode + 1) % 3;
-                    rebuildWidgets(false);
-                }).bounds(0, 0, innerW, 16).build();
-                cursorY = addLabeledField("uft.field.tag_mode", tagModeBtn, cursorY, innerW);
-                if (condTagMode != 0) {
-                    cursorY = addLabeledField("uft.field.tag_matcher", condTagBox, cursorY, innerW);
-                }
-                cursorY = addLabeledField("uft.field.except", exceptBox, cursorY, innerW);
-                cursorY += 4;
+            cursorY += 4;
+            cursorY = addLimitSelectorSection(cursorY, innerW);
 
-                boolean hasElse = cond.elseBranch().isPresent();
-                boolean canRemoveElse = document != null && document.canRemoveElse(cond);
-                Button elseBtn = Button.builder(Component.translatable(hasElse
-                                ? "uft.button.remove_else" : "uft.button.add_else"),
-                        btn -> onToggleElse.accept(cond))
+            cursorY = addLabeledField("uft.field.except", exceptBox, cursorY, innerW);
+            cursorY += 4;
+            cursorY = addAccessFields(cursorY, innerW);
+            cursorY += 4;
+            cursorY = addDuplicateSection(ignored, cursorY, innerW);
+        } else if (target instanceof Block.Conditional cond) {
+            cursorY = addAccessFields(cursorY, innerW);
+            cursorY += 4;
+            int half = (innerW - 4) / 2;
+            Button cmpBtn = Button.builder(Component.literal("HAS " + condComparison.symbol()), btn -> {
+                Block.Comparison[] values = Block.Comparison.values();
+                condComparison = values[(condComparison.ordinal() + 1) % values.length];
+                rebuildWidgets(false);
+            }).bounds(0, 0, half, FIELD_H).build();
+            condAmountBox.setWidth(half);
+            cursorY = addPair("uft.field.condition", cmpBtn, condAmountBox, cursorY, half);
+
+            cursorY = addLabeledField("uft.field.resources", condResourcesBox, cursorY, innerW);
+            Button tagModeBtn = Button.builder(tagModeLabel(condTagMode), btn -> {
+                condTagMode = (condTagMode + 1) % 3;
+                rebuildWidgets(false);
+            }).bounds(0, 0, innerW, 16).build();
+            cursorY = addLabeledField("uft.field.tag_mode", tagModeBtn, cursorY, innerW);
+            if (condTagMode != 0) {
+                cursorY = addLabeledField("uft.field.tag_matcher", condTagBox, cursorY, innerW);
+            }
+            cursorY = addLabeledField("uft.field.except", exceptBox, cursorY, innerW);
+            cursorY += 4;
+
+            boolean hasElse = cond.elseBranch().isPresent();
+            boolean canRemoveElse = document != null && document.canRemoveElse(cond);
+            Button elseBtn = Button.builder(Component.translatable(hasElse
+                            ? "uft.button.remove_else" : "uft.button.add_else"),
+                    btn -> onToggleElse.accept(cond))
+                    .bounds(0, 0, innerW, FIELD_H).build();
+            elseBtn.active = !hasElse || canRemoveElse;
+            cursorY = addRow(hasElse && !canRemoveElse
+                    ? Component.translatable("uft.hint.else_locked").getString() : null,
+                    elseBtn, cursorY, FIELD_H, true, 0);
+            cursorY += 4;
+            cursorY = addDuplicateSection(cond, cursorY, innerW);
+        } else if (target instanceof Block.Forget ignored) {
+            cursorY = addLabeledField("uft.field.forget_labels", labelsBox, cursorY, innerW);
+            cursorY += 4;
+            cursorY = addDuplicateSection(ignored, cursorY, innerW);
+        } else if (target instanceof RawCodeBlock raw) {
+            if (raw.reason() == RawCodeBlock.Reason.COMMENT && commentBox != null) {
+                cursorY = addLabeledField("uft.field.comment", commentBox, cursorY, innerW);
+                Button delBtn = Button.builder(Component.translatable("uft.button.delete_comment"),
+                        b -> onDeleteComment.accept(raw))
                         .bounds(0, 0, innerW, FIELD_H).build();
-                elseBtn.active = !hasElse || canRemoveElse;
-                cursorY = addRow(hasElse && !canRemoveElse
-                        ? Component.translatable("uft.hint.else_locked").getString() : null,
-                        elseBtn, cursorY, FIELD_H, true, 0);
-                cursorY += 4;
-                cursorY = addDuplicateSection(cond, cursorY, innerW);
-            }
-            case Block.Forget ignored -> {
-                cursorY = addLabeledField("uft.field.forget_labels", labelsBox, cursorY, innerW);
-                cursorY += 4;
-                cursorY = addDuplicateSection(ignored, cursorY, innerW);
-            }
-            case RawCodeBlock raw -> {
-                if (raw.reason() == RawCodeBlock.Reason.COMMENT && commentBox != null) {
-                    cursorY = addLabeledField("uft.field.comment", commentBox, cursorY, innerW);
-                    Button delBtn = Button.builder(Component.translatable("uft.button.delete_comment"),
-                            b -> onDeleteComment.accept(raw))
-                            .bounds(0, 0, innerW, FIELD_H).build();
-                    cursorY = addRow(null, delBtn, cursorY, FIELD_H, true, 0);
-                } else {
-                    cursorY += 120;
-                }
+                cursorY = addRow(null, delBtn, cursorY, FIELD_H, true, 0);
+            } else {
+                cursorY += 120;
             }
         }
 
@@ -965,51 +957,49 @@ public final class ParameterInspector {
     }
 
     private Block buildReplacement() {
-        return switch (target) {
-            case Block.Name ignored -> {
-                String value = nameBox.getValue();
-                if (value.isEmpty()) throw new IllegalArgumentException(Component.translatable("uft.error.empty_name").getString());
-                yield new Block.Name(value);
+        if (target instanceof Block.Name ignored) {
+            String value = nameBox.getValue();
+            if (value.isEmpty()) throw new IllegalArgumentException(Component.translatable("uft.error.empty_name").getString());
+            return new Block.Name(value);
+        } else if (target instanceof Block.Trigger trigger) {
+            if (triggerPulse) {
+                return new Block.Trigger(Block.Pulse.REDSTONE, trigger.body());
             }
-            case Block.Trigger trigger -> {
-                if (triggerPulse) {
-                    yield new Block.Trigger(Block.Pulse.REDSTONE, trigger.body());
+            int interval = BlockFormCodec.parseNonNegativeInt(intervalBox.getValue(), "interval");
+            if (interval < 1) {
+                throw new IllegalArgumentException("Timer interval must be >= 1");
+            }
+            int offset = BlockFormCodec.parseNonNegativeInt(offsetBox.getValue(), "offset");
+            return new Block.Trigger(new Block.Timer(interval, triggerUnit, offset), trigger.body());
+        } else if (target instanceof Block.Transfer ignored) {
+            List<Block.Limit> limits = new ArrayList<>();
+            for (int i = 0; i < limitEditors.size(); i++) {
+                try {
+                    limits.add(limitEditors.get(i).toModel(i));
+                } catch (IllegalArgumentException ex) {
+                    // Switch straight to the failing condition so the user sees what to fix.
+                    selectedLimitIndex = i;
+                    rebuildWidgets(false);
+                    throw ex;
                 }
-                int interval = BlockFormCodec.parseNonNegativeInt(intervalBox.getValue(), "interval");
-                if (interval < 1) {
-                    throw new IllegalArgumentException("Timer interval must be >= 1");
-                }
-                int offset = BlockFormCodec.parseNonNegativeInt(offsetBox.getValue(), "offset");
-                yield new Block.Trigger(new Block.Timer(interval, triggerUnit, offset), trigger.body());
             }
-            case Block.Transfer ignored -> {
-                List<Block.Limit> limits = new ArrayList<>();
-                for (int i = 0; i < limitEditors.size(); i++) {
-                    try {
-                        limits.add(limitEditors.get(i).toModel(i));
-                    } catch (IllegalArgumentException ex) {
-                        // Switch straight to the failing condition so the user sees what to fix.
-                        selectedLimitIndex = i;
-                        rebuildWidgets(false);
-                        throw ex;
-                    }
-                }
-                List<String> except = BlockFormCodec.parseResources(exceptBox.getValue());
-                Block.Access access = buildAccess();
-                yield new Block.Transfer(transferDirection, limits, except, transferEach, emptySlotsOnly, access);
-            }
-            case Block.Conditional cond -> {
-                long amount = BlockFormCodec.parseNonNegativeLong(condAmountBox.getValue(), "threshold");
-                Block.Filter filter = condTagMode == 0
-                        ? new Block.Filter(BlockFormCodec.parseResources(condResourcesBox.getValue()), Optional.empty())
-                        : BlockFormCodec.parseFilter(condResourcesBox.getValue(), condTagBox.getValue(), condTagMode == 2);
-                List<String> except = BlockFormCodec.parseResources(exceptBox.getValue());
-                Block.Has has = new Block.Has(buildAccess(), condComparison, amount, filter, except);
-                yield new Block.Conditional(has, cond.thenBranch(), cond.elseBranch());
-            }
-            case Block.Forget ignored -> new Block.Forget(BlockFormCodec.parseLabels(labelsBox.getValue(), true));
-            case RawCodeBlock ignored -> throw new IllegalArgumentException("Raw code blocks are read-only");
-        };
+            List<String> except = BlockFormCodec.parseResources(exceptBox.getValue());
+            Block.Access access = buildAccess();
+            return new Block.Transfer(transferDirection, limits, except, transferEach, emptySlotsOnly, access);
+        } else if (target instanceof Block.Conditional cond) {
+            long amount = BlockFormCodec.parseNonNegativeLong(condAmountBox.getValue(), "threshold");
+            Block.Filter filter = condTagMode == 0
+                    ? new Block.Filter(BlockFormCodec.parseResources(condResourcesBox.getValue()), Optional.empty())
+                    : BlockFormCodec.parseFilter(condResourcesBox.getValue(), condTagBox.getValue(), condTagMode == 2);
+            List<String> except = BlockFormCodec.parseResources(exceptBox.getValue());
+            Block.Has has = new Block.Has(buildAccess(), condComparison, amount, filter, except);
+            return new Block.Conditional(has, cond.thenBranch(), cond.elseBranch());
+        } else if (target instanceof Block.Forget ignored) {
+            return new Block.Forget(BlockFormCodec.parseLabels(labelsBox.getValue(), true));
+        } else if (target instanceof RawCodeBlock ignored) {
+            throw new IllegalArgumentException("Raw code blocks are read-only");
+        }
+        throw new IllegalStateException("Unknown SFML node: " + target);
     }
 
     private Block.Access buildAccess() {

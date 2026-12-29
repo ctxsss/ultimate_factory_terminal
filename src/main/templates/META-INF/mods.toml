@@ -1,5 +1,5 @@
 modLoader="javafml"
-loaderVersion="${loader_version_range}"
+loaderVersion="[47,48)"
 license="${mod_license}"
 
 [[mods]]
@@ -8,26 +8,23 @@ version="${mod_version}"
 displayName="${mod_name}"
 description='''Graphical block editor and optional server-controlled high-frequency timers for Super Factory Manager.'''
 
-[[mixins]]
-config="${mod_id}.mixins.json"
-
 [[dependencies.${mod_id}]]
-modId="neoforge"
-type="required"
-versionRange="[${neo_version},)"
+modId="forge"
+mandatory=true
+versionRange="[${neo_version}]"
 ordering="NONE"
 side="BOTH"
 
 [[dependencies.${mod_id}]]
 modId="minecraft"
-type="required"
-versionRange="${minecraft_version_range}"
+mandatory=true
+versionRange="[1.20.1]"
 ordering="NONE"
 side="BOTH"
 
 [[dependencies.${mod_id}]]
 modId="sfm"
-type="required"
+mandatory=true
 versionRange="[${sfm_version}]"
 ordering="AFTER"
 side="BOTH"

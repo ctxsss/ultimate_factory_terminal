@@ -588,7 +588,7 @@ public final class SfmlDocument {
     }
 
     private boolean endsWithComment(List<Block> seq) {
-        return !seq.isEmpty() && seq.getLast() instanceof RawCodeBlock raw
+        return !seq.isEmpty() && seq.get(seq.size() - 1) instanceof RawCodeBlock raw
                 && raw.reason() == RawCodeBlock.Reason.COMMENT;
     }
 
@@ -616,7 +616,7 @@ public final class SfmlDocument {
 
     private int adjustForBom(Container parent, int index, List<Block> siblings) {
         if (parent.branch() == Branch.ROOT && index == 0
-                && !siblings.isEmpty() && siblings.getFirst() instanceof RawCodeBlock raw
+                && !siblings.isEmpty() && siblings.get(0) instanceof RawCodeBlock raw
                 && raw.reason() == RawCodeBlock.Reason.BOM) {
             return 1;
         }

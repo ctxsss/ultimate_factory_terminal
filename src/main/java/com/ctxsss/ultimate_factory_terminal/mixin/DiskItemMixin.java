@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.ModifyArg;
 @Mixin(value = DiskItem.class, remap = false)
 public abstract class DiskItemMixin {
     @ModifyArg(
-            method = "use(Lnet/minecraft/world/level/Level;Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/InteractionHand;)Lnet/minecraft/world/InteractionResultHolder;",
+            method = "m_7203_(Lnet/minecraft/world/level/Level;Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/InteractionHand;)Lnet/minecraft/world/InteractionResultHolder;",
             at = @At(
                     value = "INVOKE",
                     target = "Lca/teamdman/sfm/client/screen/SFMScreenChangeHelpers;showProgramEditScreen(Lca/teamdman/sfm/client/text_editor/ISFMTextEditScreenOpenContext;)V"
